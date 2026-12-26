@@ -34,6 +34,7 @@ namespace RiMCP.Read
             object[] dialogs = Interactions.OpenNow.Select(Interactions.Describe).ToArray();
             return ReadEnvelope.Ok(context, Dto.Obj(
                 Dto.Field("dialogs", dialogs.Length == 0 ? null : dialogs),
+                Dto.Field("trade", TradeCommandService.ActiveSummary()),
                 Dto.Field("alerts", Alerts(full)),
                 Dto.Field("letters", Letters(context.Tick)),
                 Dto.Field("history", Dto.Obj(

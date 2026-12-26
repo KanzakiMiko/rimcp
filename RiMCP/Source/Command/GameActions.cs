@@ -81,7 +81,7 @@ namespace RiMCP.Command
             { "FloatMenuOptionProvider_Romance", null },
             { "FloatMenuOptionProvider_StartRitual", RitualWindow },
             { "FloatMenuOptionProvider_Strip", null },
-            { "FloatMenuOptionProvider_Trade", "Trading opens the trade window when the pawn reaches the trader; agents cannot trade yet." },
+            { "FloatMenuOptionProvider_Trade", null },
             { "FloatMenuOptionProvider_TransferEntity", "It asks for a holding platform, which RimMCP cannot check first yet." },
             { "FloatMenuOptionProvider_Wear", null },
             { "FloatMenuOptionProvider_WorkGivers", null },

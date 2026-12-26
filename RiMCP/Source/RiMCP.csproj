@@ -1,16 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- Compile against the 1.6 API so this assembly can also run under 1.7's
-         compatibility loader. Referencing 1.7's .NET 10 assemblies here would
-         break the .NET Framework/Mono runtime used by 1.6. -->
-    <TargetFramework>net472</TargetFramework>
+    <!-- Compile against the 1.6 API (net472) when RimWorldManagedPath is set,
+         or natively against RimWorld 1.7 (net10.0 / Waylith) when RimWorld17Path is set. -->
+    <TargetFramework Condition="'$(RimWorld17Path)' == ''">net472</TargetFramework>
+    <TargetFramework Condition="'$(RimWorld17Path)' != ''">net10.0</TargetFramework>
+    <DefineConstants Condition="'$(RimWorld17Path)' != ''">$(DefineConstants);RIMWORLD_1_7</DefineConstants>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <AssemblyName>RiMCP</AssemblyName>
     <RootNamespace>RiMCP</RootNamespace>
-    <OutputPath>../Assemblies/</OutputPath>
+    <OutputPath Condition="'$(RimWorld17Path)' == ''">../Assemblies/</OutputPath>
+    <OutputPath Condition="'$(RimWorld17Path)' != ''">../1.7/Assemblies/</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
   </PropertyGroup>
 
   <Target Name="ReadModVersion" BeforeTargets="GetAssemblyVersion">
@@ -20,10 +23,10 @@
     <Error Condition="'$(Version)' == ''" Text="About.xml must contain a modVersion." />
   </Target>
 
-  <Target Name="ValidateRimWorldManagedPath" BeforeTargets="ResolveAssemblyReferences">
+  <Target Name="ValidateRimWorldManagedPath" BeforeTargets="ResolveAssemblyReferences" Condition="'$(RimWorld17Path)' == ''">
     <Error
       Condition="'$(RimWorldManagedPath)' == ''"
-      Text="Set RimWorldManagedPath to RimWorld 1.6's Data/Managed directory (or a retained copy of its reference DLLs). The same compiled mod supports 1.6 and 1.7; do not use the 1.7 install root as build references. See README.md." />
+      Text="Set RimWorldManagedPath to RimWorld 1.6's Data/Managed directory, or set RimWorld17Path to RimWorld 1.7's install directory." />
     <Error
       Condition="'$(RimWorldManagedPath)' != '' And !Exists('$(RimWorldManagedPath)/Assembly-CSharp.dll')"
       Text="RimWorldManagedPath does not contain Assembly-CSharp.dll: $(RimWorldManagedPath)" />
@@ -32,14 +35,23 @@
     </GetAssemblyIdentity>
     <Error
       Condition="!$([System.String]::Copy('%(_RimWorldReferenceAssembly.Version)').StartsWith('1.6.'))"
-      Text="Build references must be from RimWorld 1.6 to preserve 1.6/1.7 compatibility; found Assembly-CSharp %(_RimWorldReferenceAssembly.Version). RimWorld 1.7 uses .NET 10 and UnityStubs and cannot be used as net472 build references. Use a retained 1.6 Data/Managed directory. See README.md." />
+      Text="Build references must be from RimWorld 1.6 to preserve 1.6/1.7 compatibility; found Assembly-CSharp %(_RimWorldReferenceAssembly.Version). Use RimWorld17Path for native 1.7 builds." />
     <Error
       Condition="!Exists('$(RimWorldManagedPath)/UnityEngine.CoreModule.dll') Or !Exists('$(RimWorldManagedPath)/UnityEngine.IMGUIModule.dll')"
       Text="RimWorldManagedPath must also contain the 1.6 UnityEngine.CoreModule.dll and UnityEngine.IMGUIModule.dll from the same installation: $(RimWorldManagedPath)" />
   </Target>
 
+  <Target Name="ValidateRimWorld17Path" BeforeTargets="ResolveAssemblyReferences" Condition="'$(RimWorld17Path)' != ''">
+    <Error
+      Condition="!Exists('$(RimWorld17Path)/Assembly-CSharp.dll') Or !Exists('$(RimWorld17Path)/UnityStubs.dll')"
+      Text="RimWorld17Path must contain Assembly-CSharp.dll and UnityStubs.dll: $(RimWorld17Path)" />
+  </Target>
+
   <ItemGroup>
     <Compile Include="../../Shared/ToolManifest.cs" Link="Shared/ToolManifest.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RimWorld17Path)' == ''">
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net472" Version="1.0.3" PrivateAssets="all" />
     <Reference Include="Assembly-CSharp">
       <HintPath>$(RimWorldManagedPath)/Assembly-CSharp.dll</HintPath>
@@ -51,6 +63,21 @@
     </Reference>
     <Reference Include="UnityEngine.IMGUIModule">
       <HintPath>$(RimWorldManagedPath)/UnityEngine.IMGUIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RimWorld17Path)' != ''">
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(RimWorld17Path)/Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityStubs">
+      <HintPath>$(RimWorld17Path)/UnityStubs.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Waylith.UnityCompat">
+      <HintPath>$(RimWorld17Path)/Waylith.UnityCompat.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>

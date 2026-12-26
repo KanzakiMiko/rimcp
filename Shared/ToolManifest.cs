@@ -290,6 +290,14 @@ namespace RiMCP.Shared
                 PostAnyGame(ToolGroups.GameSetup, "set-starting-pawns", "set_starting_pawns", "Arrange, reroll, and rename starting colonists (an operation; see get_operation), in order: order (as dragging does; the first startingCount start), preferences (age and xenotype with Biotech, rerolling the slot), rerolls (Randomize until a colonist meets its criteria or maxAttempts runs out), then names. Slots refer to the new order. The result says what matched and what is missing, with the roster. Stops if anyone else changes the setup." + OperationRetries, "/v1/setup/pawns", PawnsSetupInput(), Mutation(false, true), Body("order", "preferences", "rerolls", "names", "expectedRevision", "requestId"), "waitSeconds"),
                 PostAnyGame(ToolGroups.GameSetup, "start-game", "start_game", "Start the colony from the last setup screen (an operation; see get_operation); the result has the new loadId. The player approves this exact setup in game first (awaitingConfirmation) unless unattended setup is on, and a change while asking withdraws it. The game also asks if no colonist can do a required job." + OperationRetries, "/v1/setup/start", RevisionInput(true), Mutation(false, false), Body("expectedRevision", "requestId"), "waitSeconds"),
                 PostAnyGame(ToolGroups.GameSetup, "answer-confirmation", "answer_confirmation", "Answer the game's question during an operation, by confirmationId from get_operation, such as settling near a faction. Only with unattended setup on; otherwise the player answers in game. Refused once the question is stale.", "/v1/operations/{operationId}/answer", AnswerInput(), Mutation(false, false), Body("confirmationId", "accept")),
+                Get(ToolGroups.Observe, "trade-get", "get_trade", "Inspect the active trade session (Dialog_Trade): trader, negotiator, silver balance, and paginated/filtered tradeable items with buy/sell prices and current transfer counts.", "/v1/trade", Input(Limit(), Cursor(), Prop("side", EnumString("Filter tradeables by side. Defaults to all.", "all", "buy", "sell", "staged")), Prop("query", Str("Optional case-insensitive substring match on label or defName."))), "side", "query"),
+                Post(ToolGroups.PawnControl, "trade-open", "open_trade", "Order a player colonist to trade with a trader pawn on the map (or open Dialog_Trade immediately with instant=true).", "/v1/trade/open", OpenTradeInput(), Mutation(false, false), Body("mapId", "negotiatorId", "traderId", "giftMode", "instant")),
+                Post(ToolGroups.Decisions, "trade-items", "trade_items", "Stage buy/sell transfer counts in the active trade window (positive=buy from trader, negative=sell to trader), optionally reset first, and optionally execute=true to complete and close the trade.", "/v1/trade/items", TradeItemsInput(), Mutation(false, false), Body("mapId", "reset", "transfers", "execute", "allowTraderShortage")),
+                Post(ToolGroups.Decisions, "trade-close", "close_trade", "Close the currently open Dialog_Trade window without executing (like pressing Escape).", "/v1/trade/close", Input(MapId()), IdempotentMutation(), Body("mapId")),
+                Get(ToolGroups.Observe, "map-overview", "export_map_overview", "Export the entire current map once to an ASCII grid (.txt) and a color-coded PNG minimap (.png) under SaveData/RiMCP, returning paths plus rich-soil clusters, steam geysers, and colony bounds.", "/v1/map/overview", Input(MapId(), Prop("scale", Int("PNG pixel scale per cell (1 to 4). Defaults to 3.", 1, 4))), "scale"),
+                Get(ToolGroups.Observe, "plans-list", "list_plans", "List all native colored planning layers on the map (PlanManager) and available plan ColorDefs.", "/v1/plans", Input(MapId())),
+                Post(ToolGroups.Orders, "plan-set", "set_plan", "Create, add/remove cells on, rename, hide/show, or delete a native RimWorld colored plan without distracting builders.", "/v1/plans", SetPlanInput(), Mutation(false, false), Body("mapId", "planId", "label", "color", "hidden", "delete", "add", "remove")),
+                Post(ToolGroups.GameSetup, "pawn-edit", "edit_pawn", "Live in-memory customization of a pawn (Full control / GameSetup): rename, set biological age, add/remove traits, set skills/passions, add/remove direct relations, set needs, or clear mood memories.", "/v1/pawns/{pawnId}/edit", EditPawnInput(), Mutation(false, true), Body("mapId", "firstName", "nickName", "lastName", "singleName", "ageYears", "addTraits", "removeTraits", "skills", "addRelations", "removeRelations", "needs", "removeMemories")),
                 RouteOnly("tools", "GET", "/v1/tools"),
                 RouteOnly("access", "GET", "/v1/access"),
                 RouteOnly("agent-log", "GET", "/v1/agent-log")
@@ -1051,6 +1059,123 @@ namespace RiMCP.Shared
         }
 
         // Tools that page but read no map, detail, or sections.
+        private static Dictionary<string, object> OpenTradeInput()
+        {
+            Dictionary<string, object> props = new Dictionary<string, object>();
+            props["mapId"] = MapId().Schema;
+            props["negotiatorId"] = Str("Player colonist ThingID or load id to negotiate.");
+            props["traderId"] = Str("Trader pawn ThingID or load id on the map.");
+            props["giftMode"] = Bool("Open in gift mode instead of trade mode. Defaults to false.");
+            props["instant"] = Bool("Open Dialog_Trade immediately instead of walking over. Defaults to false.");
+            return ObjectSchema(props, "negotiatorId", "traderId");
+        }
+
+        private static Dictionary<string, object> TradeItemsInput()
+        {
+            Dictionary<string, object> props = new Dictionary<string, object>();
+            props["mapId"] = MapId().Schema;
+            props["reset"] = Bool("Reset all staged transfer counts to 0 before applying transfers.");
+            props["transfers"] = J(
+                F("type", "array"),
+                F("maxItems", 100),
+                F("description", "Item transfers by index from get_trade. Positive count buys from trader; negative count sells to trader."),
+                F("items", J(
+                    F("type", "object"),
+                    F("properties", J(
+                        F("index", Int("Item index from get_trade.", 0, 100000)),
+                        F("count", Int("Target CountToTransfer (+buy, -sell, 0=clear).", -1000000, 1000000)))),
+                    F("required", A("index", "count")),
+                    F("additionalProperties", false))));
+            props["execute"] = Bool("If true, execute the deal and close Dialog_Trade on success. Defaults to false (stage/preview only).");
+            props["allowTraderShortage"] = Bool("Allow executing even when the trader cannot pay the full silver balance.");
+            return ObjectSchema(props);
+        }
+
+        private static Dictionary<string, object> SetPlanInput()
+        {
+            Dictionary<string, object> props = new Dictionary<string, object>();
+            props["mapId"] = MapId().Schema;
+            props["planId"] = Str("Existing plan id from list_plans. Omit with label/add to create or match by label.");
+            props["label"] = Str("Plan label (used to name a new plan, match an existing one, or rename).");
+            props["color"] = Str("ColorDef defName for a new plan, such as PlanWhite, PlanBlue, PlanGreen, PlanYellow, PlanRed.");
+            props["hidden"] = Bool("Hide or show this plan layer.");
+            props["delete"] = Bool("Delete this plan entirely.");
+            props["add"] = CellRects("Rectangles of cells to add to this plan.");
+            props["remove"] = CellRects("Rectangles of cells to remove from this plan.");
+            return ObjectSchema(props);
+        }
+
+        private static Dictionary<string, object> EditPawnInput()
+        {
+            Dictionary<string, object> props = new Dictionary<string, object>();
+            props["pawnId"] = Str("Pawn ThingID or load id.");
+            props["mapId"] = MapId().Schema;
+            props["firstName"] = Str("First name (NameTriple).");
+            props["nickName"] = Str("Nickname (NameTriple).");
+            props["lastName"] = Str("Last name (NameTriple).");
+            props["singleName"] = Str("Single name (for animals / NameSingle).");
+            props["ageYears"] = J(F("type", "number"), F("minimum", 0), F("maximum", 1000), F("description", "Biological age in years."));
+            props["addTraits"] = J(
+                F("type", "array"),
+                F("maxItems", 30),
+                F("description", "Traits to add or update."),
+                F("items", J(
+                    F("type", "object"),
+                    F("properties", J(
+                        F("defName", Str("TraitDef defName, e.g. NightOwl, Tough, Bloodlust.")),
+                        F("degree", Int("Optional trait degree (e.g. 1, 2, -1).", -10, 10)))),
+                    F("required", A("defName")),
+                    F("additionalProperties", false))));
+            props["removeTraits"] = StrArray("TraitDef defNames to remove.");
+            props["skills"] = J(
+                F("type", "array"),
+                F("maxItems", 30),
+                F("description", "Skill levels and passions to set."),
+                F("items", J(
+                    F("type", "object"),
+                    F("properties", J(
+                        F("defName", Str("SkillDef defName, e.g. Shooting, Artistic, Intellectual.")),
+                        F("level", Int("Skill level 0 to 20.", 0, 20)),
+                        F("passion", EnumString("Skill passion.", "None", "Minor", "Major")))),
+                    F("required", A("defName")),
+                    F("additionalProperties", false))));
+            props["addRelations"] = J(
+                F("type", "array"),
+                F("maxItems", 20),
+                F("description", "Direct relations to add."),
+                F("items", J(
+                    F("type", "object"),
+                    F("properties", J(
+                        F("defName", Str("PawnRelationDef defName, e.g. Lover, Spouse, Bond.")),
+                        F("otherPawnId", Str("Other pawn ThingID or load id.")))),
+                    F("required", A("defName", "otherPawnId")),
+                    F("additionalProperties", false))));
+            props["removeRelations"] = J(
+                F("type", "array"),
+                F("maxItems", 20),
+                F("description", "Direct relations to remove."),
+                F("items", J(
+                    F("type", "object"),
+                    F("properties", J(
+                        F("defName", Str("PawnRelationDef defName.")),
+                        F("otherPawnId", Str("Other pawn ThingID or load id.")))),
+                    F("required", A("defName", "otherPawnId")),
+                    F("additionalProperties", false))));
+            props["needs"] = J(
+                F("type", "array"),
+                F("maxItems", 20),
+                F("description", "Needs to set (0.0 to 1.0)."),
+                F("items", J(
+                    F("type", "object"),
+                    F("properties", J(
+                        F("defName", Str("NeedDef defName, e.g. Food, Rest, Bladder, Hygiene.")),
+                        F("level", J(F("type", "number"), F("minimum", 0), F("maximum", 1), F("description", "Level from 0.0 to 1.0."))))),
+                    F("required", A("defName", "level")),
+                    F("additionalProperties", false))));
+            props["removeMemories"] = StrArray("ThoughtDef defNames of mood memories to remove.");
+            return ObjectSchema(props, "pawnId");
+        }
+
         private static Dictionary<string, object> PagedInput()
         {
             return Input(Limit(), Cursor());

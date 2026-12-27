@@ -59,6 +59,10 @@ namespace RiMCP.Command
                 changed = true;
             }
 
+            if (changed)
+            {
+                AgentLog.Done("Set " + bed.LabelShort + " -> " + bed.ForOwnerType + (bed.Medical ? " (medical)" : ""), bed);
+            }
             return CommandEnvelope.Ok(context, changed, Dto.Obj(
                 Dto.Field("bed", Dto.Obj(
                     Dto.Field("id", bed.ThingID),

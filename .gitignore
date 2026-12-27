@@ -12,6 +12,7 @@ RiMCP/Assemblies/*.dll
 RiMCP/Assemblies/*.pdb
 RiMCP/1.7/Assemblies/*.dll
 RiMCP/1.7/Assemblies/*.pdb
+RiMCP/1.7/Assemblies/*.deps.json
 RiMCP/Tools/McpProxy/*
 !RiMCP/Tools/McpProxy/
 !RiMCP/Tools/McpProxy/rimcp-proxy

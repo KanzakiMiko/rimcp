@@ -24,6 +24,9 @@ namespace RiMCP.Command
                 .OfType<Blueprint_Build>()
                 .Where(bp => bp.Faction == Faction.OfPlayer)
                 .ToList();
+            int installCount = map.listerThings.ThingsInGroup(ThingRequestGroup.Blueprint)
+                .OfType<Blueprint_Install>()
+                .Count(bp => bp.Faction == Faction.OfPlayer);
             List<Frame> frames = map.listerThings.ThingsInGroup(ThingRequestGroup.BuildingFrame)
                 .OfType<Frame>()
                 .Where(fr => fr.Faction == Faction.OfPlayer)
@@ -119,6 +122,7 @@ namespace RiMCP.Command
 
             return ReadEnvelope.Ok(context, Dto.Obj(
                 Dto.Field("totalBlueprints", blueprints.Count),
+                Dto.Field("totalInstallBlueprints", installCount),
                 Dto.Field("totalFrames", frames.Count),
                 Dto.Field("groups", groupDtos),
                 Dto.Field("materials", materialSummary.ToArray())));
@@ -191,12 +195,24 @@ namespace RiMCP.Command
                 Precept_ThingStyle styleSrc = bp.StyleSourcePrecept;
                 ThingStyleDef styleDef = bp.StyleDef;
 
+                AcceptanceReport canPlace = GenConstruct.CanPlaceBlueprintAt(entity, pos, rot, map, false, bp, null, newStuff);
+                if (!canPlace.Accepted)
+                {
+                    errors.Add("Cannot replace at (" + pos.x + "," + pos.z + "): " + (canPlace.Reason ?? "blocked").StripTags());
+                    skipped++;
+                    continue;
+                }
+
                 bp.Destroy(DestroyMode.Cancel);
                 Blueprint_Build created = GenConstruct.PlaceBlueprintForBuild(entity, pos, map, rot, fac, newStuff, styleSrc, styleDef);
                 if (created != null) replaced++;
                 else errors.Add("Failed to recreate blueprint at (" + pos.x + "," + pos.z + ").");
             }
 
+            if (replaced > 0)
+            {
+                AgentLog.Done("Replaced stuff on " + replaced + " blueprint(s) -> " + newStuff.label);
+            }
             return CommandEnvelope.Ok(context, replaced > 0, Dto.Obj(
                 Dto.Field("matched", targets.Count),
                 Dto.Field("replaced", replaced),

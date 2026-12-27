@@ -101,6 +101,10 @@ namespace RiMCP.Command
             {
                 throw new CommandException(409, negotiator.LabelShort + " cannot trade right now.");
             }
+            if (negotiator.WorkTagIsDisabled(WorkTags.Social) || (negotiator.skills != null && negotiator.skills.GetSkill(SkillDefOf.Social).TotallyDisabled))
+            {
+                throw new CommandException(409, negotiator.LabelShort + " is incapable of social / trading.");
+            }
 
             Pawn traderPawn = PawnReadService.FindPawn(context.Map, body.TraderId);
             if (traderPawn == null)
@@ -241,6 +245,14 @@ namespace RiMCP.Command
                 }
             }
 
+            if (executed && actuallyTraded)
+            {
+                AgentLog.Done("Completed trade with " + (TradeSession.trader == null ? "trader" : TradeSession.trader.TraderName));
+            }
+            else if (changed)
+            {
+                AgentLog.Done("Updated trade staging (" + applied.Count + " item(s))");
+            }
             return CommandEnvelope.Ok(context, changed, Dto.Obj(
                 Dto.Field("applied", applied.ToArray()),
                 Dto.Field("errors", errors.Count == 0 ? null : errors.ToArray()),

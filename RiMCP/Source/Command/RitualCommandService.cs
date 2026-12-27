@@ -182,6 +182,7 @@ namespace RiMCP.Command
             }
 
             bool started = false;
+            bool awaitingConfirmation = false;
             string[] blocking = GetBlockingIssues(dialog);
             if (body.Execute == true)
             {
@@ -190,6 +191,7 @@ namespace RiMCP.Command
                     return CommandEnvelope.Ok(context, changed, Dto.Obj(
                         Dto.Field("opened", opened),
                         Dto.Field("started", false),
+                        Dto.Field("awaitingConfirmation", false),
                         Dto.Field("blockingIssues", blocking),
                         Dto.Field("warnings", warnings.Count == 0 ? null : warnings.ToArray()),
                         Dto.Field("activeDialog", ActiveSummary())));
@@ -199,13 +201,22 @@ namespace RiMCP.Command
                     throw new CommandException(500, "Could not locate Dialog_BeginRitual.Start().");
                 }
                 DlgStart.Invoke(dialog, null);
-                started = true;
+                Dialog_BeginRitual stillOpen = Find.WindowStack == null ? null : Find.WindowStack.WindowOfType<Dialog_BeginRitual>();
+                if (stillOpen == null)
+                {
+                    started = true;
+                }
+                else
+                {
+                    awaitingConfirmation = true;
+                }
                 changed = true;
             }
 
             return CommandEnvelope.Ok(context, changed, Dto.Obj(
                 Dto.Field("opened", opened),
                 Dto.Field("started", started),
+                Dto.Field("awaitingConfirmation", awaitingConfirmation ? (object)true : null),
                 Dto.Field("blockingIssues", blocking.Length == 0 ? null : blocking),
                 Dto.Field("warnings", warnings.Count == 0 ? null : warnings.ToArray()),
                 Dto.Field("activeDialog", ActiveSummary())));

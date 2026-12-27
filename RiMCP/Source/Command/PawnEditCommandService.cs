@@ -194,6 +194,10 @@ namespace RiMCP.Command
                 }
             }
 
+            if (changes.Count > 0)
+            {
+                AgentLog.Done("Edited pawn " + pawn.LabelShort + ": " + string.Join(", ", changes.Take(4).ToArray()), pawn);
+            }
             return CommandEnvelope.Ok(context, changes.Count > 0, Dto.Obj(
                 Dto.Field("pawn", Dto.Obj(
                     Dto.Field("id", pawn.ThingID),

@@ -120,6 +120,10 @@ namespace RiMCP.Command
                 }
             }
 
+            if (changed)
+            {
+                AgentLog.Done("Updated plan '" + plan.label + "' (+" + addedCount + "/-" + removedCount + " cells)");
+            }
             return CommandEnvelope.Ok(context, changed, Dto.Obj(
                 Dto.Field("created", created),
                 Dto.Field("addedCells", addedCount),

@@ -202,10 +202,10 @@ namespace RiMCP.Read
             if (terrain != null)
             {
                 if (terrain.IsWater) return terrain.passability == Traversability.Impassable ? 'w' : '~';
-                float fert = map.fertilityGrid.FertilityAt(cell);
-                if (fert >= 1.35f) return ':';
-                if (fert >= farmable) return '.';
-                if (fert > 0f) return ',';
+                float fert = cell.GetFertility(map);
+                if (fert >= 1.4f) return ':';
+                if (fert >= 0.7f) return '.';
+                if (fert >= farmable) return ',';
             }
             return '_';
         }

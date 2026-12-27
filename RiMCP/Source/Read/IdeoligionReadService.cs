@@ -75,7 +75,32 @@ namespace RiMCP.Read
                 Dto.Field("initialPlayerIdeo", ideo.initialPlayerIdeo),
                 Dto.Field("hidden", ideo.hidden),
                 Dto.Field("culture", ReadUtil.Def(ideo.culture)),
-                Dto.Field("memes", ideo.memes == null ? new object[0] : ideo.memes.Select(ReadUtil.Def).ToArray()));
+                Dto.Field("memes", ideo.memes == null ? new object[0] : ideo.memes.Select(ReadUtil.Def).ToArray()),
+                Dto.Field("roles", SerializeRoles(ideo)));
+        }
+
+        private static object[] SerializeRoles(Ideo ideo)
+        {
+            if (ideo == null || ideo.PreceptsListForReading == null)
+            {
+                return new object[0];
+            }
+            return ideo.PreceptsListForReading
+                .OfType<Precept_Role>()
+                .Select(role =>
+                {
+                    Pawn[] holders = role.ChosenPawns().Where(p => p != null).ToArray();
+                    return Dto.Obj(
+                        Dto.Field("id", role.GetUniqueLoadID()),
+                        Dto.Field("defName", role.def == null ? null : role.def.defName),
+                        Dto.Field("label", role.Label),
+                        Dto.Field("active", role.Active),
+                        Dto.Field("vacant", holders.Length == 0),
+                        Dto.Field("holders", holders.Select(p => Dto.Obj(
+                            Dto.Field("id", p.ThingID),
+                            Dto.Field("label", p.LabelShort))).ToArray()));
+                })
+                .ToArray();
         }
 
         private static object SerializeIdeoDetail(Ideo ideo)

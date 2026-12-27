@@ -252,7 +252,7 @@ namespace RiMCP.Shared
                 Get(ToolGroups.Observe, "buildings", "list_buildings", "Colony buildings, compact by default; detail=normal adds size, passability, power, battery, fuel, and billGiver. category filters by production, power, bed, storage, or a defName substring; include=[\"contents\"] adds storage contents.", "/v1/buildings", Input(MapId(), Detail(), Include("contents"), Limit(), Cursor(), Prop("category", BuildingCategory())), "category"),
                 Get(ToolGroups.Observe, "building", "get_building", "One building by ThingID or load id: size, passability, power, fuel, bills, and storage contents.", "/v1/buildings/{id}", Required(Prop("id", Str("Building ThingID or load id from list_buildings.")), MapId())),
                 Get(ToolGroups.Observe, "world", "list_world", "List world-level context: factions and world objects.", "/v1/world", Input(Limit(), Cursor())),
-                Get(ToolGroups.Observe, "defs-search", "search_defs", "Search loaded defs by kind (any Def type without the Def suffix, aliases such as research, or all), query, and category. sourceMod is the defining mod, not later patchers.", "/v1/defs/search", Input(Limit(), Cursor(), Prop("kind",DefKind()), Prop("query", Str("Search text for defName, label, or description.")), Prop("category", Str("Optional category filter."))), "kind", "query", "category"),
+                Get(ToolGroups.Observe, "defs-search", "search_defs", "Search loaded defs by kind (any Def type without the Def suffix, aliases such as research, or all), query, category, and productDefName (filters recipes producing a ThingDef, returning benches and research prerequisites). sourceMod is the defining mod, not later patchers.", "/v1/defs/search", Input(Limit(), Cursor(), Prop("kind",DefKind()), Prop("query", Str("Search text for defName, label, or description.")), Prop("category", Str("Optional category filter.")), Prop("productDefName", Str("Optional product ThingDef defName or label to reverse-lookup crafting recipes, benches, and research prerequisites."))), "kind", "query", "category", "productDefName"),
                 Get(ToolGroups.Observe, "def", "get_def", "One def by defName, optionally of a kind as in search_defs. sourceMod is the defining mod, not later patchers.", "/v1/defs/{defName}", Required(Prop("defName", Str("Def name to retrieve.")), Prop("kind", DefKind())), "kind"),
                 Put(ToolGroups.PawnControl, "set-pawn-drafted", "set_pawn_drafted", "Draft or undraft one player-controlled pawn by ThingID or load id.", "/v1/pawns/{pawnId}/drafted", RequiredWithMap(Prop("pawnId", Str("Pawn ThingID or load id.")), Prop("drafted", Bool("Whether the pawn should be drafted."))), IdempotentMutation(), Body("mapId", "drafted")),
                 Put(ToolGroups.Administration, "set-pawn-work-priority", "set_pawn_work_priority", "Set a player pawn's priority for a work type: 0 disables it, 1 is highest, 4 lowest.", "/v1/pawns/{pawnId}/work/{workTypeDefName}", RequiredWithMap(Prop("pawnId", Str("Pawn ThingID or load id.")), Prop("workTypeDefName", Str("WorkTypeDef defName.")), Prop("priority", Int("Priority from 0 to 4.", 0, 4))), IdempotentMutation(), Body("mapId", "priority")),
@@ -298,6 +298,11 @@ namespace RiMCP.Shared
                 Get(ToolGroups.Observe, "map-features", "list_map_features", "List unfogged natural map features not shown in list_buildings or find_things: steam geysers, mineable ore veins (grouped with exact bounds), special landmarks (Anima tree, Void monolith, ancient shrines/steles), and neutral ruins.", "/v1/map/features", Input(MapId(), Limit(), Prop("category", EnumString("Feature category filter. Defaults to all.", "all", "geysers", "ores", "landmarks", "ruins")), Prop("query", Str("Optional case-insensitive filter on defName or label."))), "category", "query"),
                 Post(ToolGroups.Observe, "map-screenshot", "capture_screenshot", "Capture the live game viewport to a PNG under SaveData/RiMCP/screenshots, optionally jumping and zooming the camera to (x, z) first.", "/v1/map/screenshot", ScreenshotInput(), ReadOnly(), Body("mapId", "x", "z", "zoomSize", "name")),
                 Post(ToolGroups.Decisions, "answer-text-dialog", "answer_text_dialog", "Fill and submit, randomize, or cancel an active text-input modal such as Dialog_NamePlayerFactionAndSettlement or Dialog_Rename (shown in get_events.textDialogs).", "/v1/dialogs/text/answer", AnswerTextDialogInput(), Mutation(false, false), Body("mapId", "dialogType", "text", "secondText", "randomize", "cancel")),
+                Get(ToolGroups.Observe, "rituals-list", "list_rituals", "List player ideoligion rituals with valid map targets and inspect any currently open Dialog_BeginRitual (roles, assigned pawns, spectators, blockingIssues).", "/v1/rituals", Input(MapId())),
+                Post(ToolGroups.Decisions, "ritual-start", "start_ritual", "Open, configure (roleToChangeToId, roleAssignments, spectatorIds), execute, or cancel Dialog_BeginRitual (Ideology role changes, celebrations, Royalty bestowing).", "/v1/rituals/start", StartRitualInput(), Mutation(false, false), Body("mapId", "ritualId", "targetId", "roleToChangeToId", "roleAssignments", "spectatorIds", "execute", "cancel")),
+                Get(ToolGroups.Observe, "blueprints-list", "list_blueprints", "List all active player blueprints and frames grouped by def + stuff, with aggregate material deficits vs available stock and construction skill blockers.", "/v1/blueprints", Input(MapId(), Prop("query", Str("Optional substring filter on entity or stuff name."))), "query"),
+                Post(ToolGroups.Orders, "blueprint-replace-stuff", "replace_blueprint_stuff", "Batch-swap the material (stuff) on pending Blueprint_Build items matching blueprintIds or entityDefName/oldStuffDefName/rect, preserving position and rotation.", "/v1/blueprints/replace-stuff", ReplaceBlueprintStuffInput(), Mutation(false, false), Body("mapId", "blueprintIds", "entityDefName", "oldStuffDefName", "newStuffDefName", "rect")),
+                Post(ToolGroups.Administration, "bed-settings", "set_bed_settings", "Directly configure a bed's owner type (colonists, prisoners, slaves) and/or medical status in one locale-independent call.", "/v1/beds/{buildingId}/settings", BedSettingsInput(), IdempotentMutation(), Body("mapId", "forOwnerType", "medical")),
                 Get(ToolGroups.Observe, "plans-list", "list_plans", "List all native colored planning layers on the map (PlanManager) and available plan ColorDefs.", "/v1/plans", Input(MapId())),
                 Post(ToolGroups.Orders, "plan-set", "set_plan", "Create, add/remove cells on, rename, hide/show, or delete a native RimWorld colored plan without distracting builders.", "/v1/plans", SetPlanInput(), Mutation(false, false), Body("mapId", "planId", "label", "color", "hidden", "delete", "add", "remove")),
                 Post(ToolGroups.GameSetup, "pawn-edit", "edit_pawn", "Live in-memory customization of a pawn (Full control / GameSetup): rename, set biological age, add/remove traits, set skills/passions, add/remove direct relations, set needs, or clear mood memories.", "/v1/pawns/{pawnId}/edit", EditPawnInput(), Mutation(false, true), Body("mapId", "firstName", "nickName", "lastName", "singleName", "ageYears", "addTraits", "removeTraits", "skills", "addRelations", "removeRelations", "needs", "removeMemories")),
@@ -1115,6 +1120,61 @@ namespace RiMCP.Shared
             props["randomize"] = Bool("Use the dialog's built-in random name generator for any omitted text field.");
             props["cancel"] = Bool("Close the text dialog without submitting.");
             return ObjectSchema(props);
+        }
+
+        private static Dictionary<string, object> StartRitualInput()
+        {
+            Dictionary<string, object> props = new Dictionary<string, object>();
+            props["mapId"] = MapId().Schema;
+            props["ritualId"] = Str("Ritual id, defName, or label from list_rituals (needed if Dialog_BeginRitual is not already open).");
+            props["targetId"] = Str("Target building or pawn ThingID (e.g. RitualSpot, altar, bestower) to open the ritual on.");
+            props["roleToChangeToId"] = Str("Optional Ideology Precept_Role id/defName/label to assign in a role-change ceremony.");
+            props["roleAssignments"] = J(
+                F("type", "array"),
+                F("maxItems", 20),
+                F("description", "Assign pawns to ritual roles."),
+                F("items", J(
+                    F("type", "object"),
+                    F("properties", J(
+                        F("roleId", Str("Role id or label from activeDialog.roles.")),
+                        F("pawnId", Str("Colonist ThingID or load id.")))),
+                    F("required", A("roleId", "pawnId")),
+                    F("additionalProperties", false))));
+            props["spectatorIds"] = StrArray("Optional pawn ThingIDs to add as spectators.");
+            props["execute"] = Bool("Start the ritual immediately if there are no blocking issues.");
+            props["cancel"] = Bool("Close the open Dialog_BeginRitual without starting.");
+            return ObjectSchema(props);
+        }
+
+        private static Dictionary<string, object> ReplaceBlueprintStuffInput()
+        {
+            Dictionary<string, object> props = new Dictionary<string, object>();
+            props["mapId"] = MapId().Schema;
+            props["blueprintIds"] = StrArray("Specific Blueprint_Build ThingIDs to swap.");
+            props["entityDefName"] = Str("Filter by entityDefToBuild defName (e.g. Wall, Bed, DoubleBed).");
+            props["oldStuffDefName"] = Str("Optional filter to only swap blueprints currently made of this stuff defName.");
+            props["newStuffDefName"] = Str("Target stuff ThingDef defName (e.g. Steel, BlocksMarble, WoodLog).");
+            props["rect"] = J(
+                F("type", "object"),
+                F("description", "Optional bounding rectangle to restrict which blueprints are swapped."),
+                F("properties", J(
+                    F("x", Int("West edge.", 0, 1000)),
+                    F("z", Int("South edge.", 0, 1000)),
+                    F("width", Int("Columns.", 1, 200)),
+                    F("height", Int("Rows.", 1, 200)))),
+                F("required", A("x", "z")),
+                F("additionalProperties", false));
+            return ObjectSchema(props, "newStuffDefName");
+        }
+
+        private static Dictionary<string, object> BedSettingsInput()
+        {
+            Dictionary<string, object> props = new Dictionary<string, object>();
+            props["buildingId"] = Str("Bed or SleepingSpot ThingID or load id.");
+            props["mapId"] = MapId().Schema;
+            props["forOwnerType"] = EnumString("Owner type for the bed.", "colonists", "prisoners", "slaves");
+            props["medical"] = Bool("Whether the bed is designated for medical use.");
+            return ObjectSchema(props, "buildingId");
         }
 
         private static Dictionary<string, object> SetPlanInput()

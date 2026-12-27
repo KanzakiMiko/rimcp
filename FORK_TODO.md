@@ -61,3 +61,41 @@
 - **Pain point**: Placing walls beside multi-tile buildings (`SteleLarge`, `ModernTent`) is error-prone without knowing exact occupied rectangles up front.
 - **Goal**:
   - Always include compact `occupies: {x, z, width, height}` in `list_buildings` entries.
+
+---
+
+## Next Wave — Live-Play Gaps Discovered During Colony Run (Post-v1.3.0)
+
+### 9. [DONE v1.3.1] Ideology Role Assignment & Ritual Window Support (`Dialog_BeginRitual`)
+- **Implemented**: Added `roles` (with `active`, `vacant`, `holders`) to `list_ideoligions` / `get_ideoligion`, unblocked `FloatMenuOptionProvider_StartRitual`, exposed `get_events.ritual`, and added `list_rituals` + `start_ritual` (open, set `roleToChangeToId`, assign `roleAssignments`/`spectatorIds`, execute, or cancel `Dialog_BeginRitual`).
+- **Pain point**: Alerts like `开放神父职位未被分配` (vacant Ideology Moral Guide / Leader roles) and Royalty `BestowingCeremony` require opening `Dialog_BeginRitual` (role change ceremony / bestowing ritual), which agents cannot start or configure yet (`get_ideoligion` is read-only and rituals are refused).
+- **Goal**:
+  - Expose Ideology roles & current holder/vacancy status in `get_ideoligion` / `list_ideoligions`.
+  - Add `list_rituals` / `start_ritual` (wrapping `Dialog_BeginRitual`) so agents can select target spot/pawn (`RitualSpot`, altar, bestower), assign role slots & spectators, and start or cancel the ritual cleanly.
+
+### 10. [DONE v1.3.1] Blueprint Material-Blocker Summary & Batch Material Swap (`list_blueprints`)
+- **Implemented**: Added `list_blueprints` (grouped by def + stuff, aggregate material deficits vs available unforbidden stock, construction skill blockers) and `replace_blueprint_stuff` (batch swap preserving position/rotation/style).
+- **Pain point**: In heavy overhaul packs like Medieval Overhaul (`WoodLog` = Planks vs `DankPyon_RawWood` = Logs, `DankPyon_IronIngot` vs `Steel`, `Chunk*` vs `Blocks*`), there is no single tool to inspect all active blueprints, see aggregate missing materials vs colony stock, or check pending workshop blueprints (e.g. `Blueprint_DoubleBed` / `Blueprint_DankPyon_StonecuttingSpot`). Swapping a stuck wood blueprint to steel required manual `designate(cancel)` + `place_blueprint`.
+- **Goal**:
+  - Add `list_blueprints` returning active blueprints/frames grouped by def + stuff, total remaining material deficits vs available stock, and missing skill/research blockers.
+  - Optional `replace_blueprint_stuff` (or batch swap) to cleanly switch material on pending blueprints without losing position/rotation.
+
+### 11. [DONE v1.3.1] Direct Bed Settings Tool (`set_bed_settings`)
+- **Implemented**: Added `set_bed_settings(buildingId, forOwnerType, medical)` for 1-call locale-independent prisoner/medical/slave bed configuration.
+- **Pain point**: Turning an emergency `SleepingSpot` or `Bed` into a Prisoner / Medical / Slave bed currently takes 3 chained calls (`list_gizmos` → `use_gizmo("殖民者专用")` → `answer_dialog("囚犯专用")`) and depends on localized Chinese/English button text.
+- **Goal**:
+  - Add `set_bed_settings(buildingId, forOwnerType: "colonists"|"prisoners"|"slaves", medical?: bool)` for deterministic 1-call prison cell and hospital setup.
+
+### 12. [DONE v1.3.1] Mod-Aware Weapon Ammo & Recipe-Product Reverse Lookup
+- **Implemented**: Added `inspect` + reflective `modAmmoHints` on `get_pawn(include=["gear"])` equipment and `get_def(kind="thing")`; added `productDefName` reverse-lookup on `search_defs` returning recipe `products`, `recipeUsers` (benches), and `researchPrerequisites`.
+- **Pain point**: When `[LTS]Ammunition` raised `没有弹药！` (`AlertAmmo`) on `SK_Gun_Jezzail_Zahir`, neither `get_pawn(include=["gear"])` nor `get_def` exposed which ammo `ThingDef` the gun requires or which workbench/research crafts it. Similarly, discovering which recipes produce `DankPyon_IronIngot` or `AmmoMedieval` required scanning recipe names heuristically.
+- **Goal**:
+  - Include mod-provided weapon inspect / ammo requirement hints in `get_pawn(include=["gear"])` and `get_def`.
+  - Support `productDefName` filtering on `search_defs(kind="recipe")` (returning crafting benches and required research projects).
+
+### 13. [DONE v1.3.1] Stable Internal Metadata on `list_gizmos` & `list_pawn_actions`
+- **Implemented**: Added `commandType`, `actionType`, `abilityDefName`, `tutorTag`, `iconName` to `list_gizmos`, and `providerType`, `actionType`, `targetDefName` to `list_pawn_actions`.
+- **Pain point**: Both tools only return localized strings (`"殖民者专用"`, `"打开 卷心菜 种子袋"`, `"俘虏小圈子"`), forcing fragile substring matching across Simplified Chinese, Traditional Chinese, and English clients.
+- **Goal**:
+  - Expose stable non-localized metadata alongside localized labels (e.g. `jobDefName` / `commandType` / `defName` where determinable) so automation stays locale-independent.
+

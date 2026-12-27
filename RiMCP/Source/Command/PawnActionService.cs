@@ -230,9 +230,13 @@ namespace RiMCP.Command
 
         private static object Describe(MenuEntry entry)
         {
+            Thing iconThing = entry.Option.revalidateClickTarget ?? entry.Option.iconThing;
             return Dto.Obj(
                 Dto.Field("id", entry.Id),
                 Dto.Field("text", entry.Option.Label.StripTags()),
+                Dto.Field("providerType", entry.Provider == null ? null : entry.Provider.GetType().Name),
+                Dto.Field("actionType", entry.Origin.Type),
+                Dto.Field("targetDefName", iconThing == null || iconThing.def == null ? null : iconThing.def.defName),
                 Dto.Field("disabled", entry.Option.Disabled || entry.Option.action == null ? (object)true : null),
                 Dto.Field("origin", entry.Origin.Mod),
                 Dto.Field("unsupported", entry.Origin.Unsupported));

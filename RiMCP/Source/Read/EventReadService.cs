@@ -37,6 +37,7 @@ namespace RiMCP.Read
                 Dto.Field("dialogs", dialogs.Length == 0 ? null : dialogs),
                 Dto.Field("textDialogs", textDialogs),
                 Dto.Field("trade", TradeCommandService.ActiveSummary()),
+                Dto.Field("ritual", RitualCommandService.ActiveSummary()),
                 Dto.Field("alerts", Alerts(full)),
                 Dto.Field("letters", Letters(context.Tick)),
                 Dto.Field("history", Dto.Obj(

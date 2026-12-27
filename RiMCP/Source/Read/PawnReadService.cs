@@ -585,7 +585,22 @@ namespace RiMCP.Read
             {
                 foreach (ThingWithComps thing in pawn.equipment.AllEquipmentListForReading)
                 {
-                    equipment.Add(ThingSummary(thing));
+                    Dictionary<string, object> item = (Dictionary<string, object>)ThingSummary(thing);
+                    try
+                    {
+                        string insp = thing.GetInspectString();
+                        if (!string.IsNullOrWhiteSpace(insp))
+                        {
+                            item["inspect"] = insp.StripTags().Trim();
+                        }
+                    }
+                    catch { }
+                    object[] ammoHints = DefReadService.ExtractModAmmoHints(thing.def);
+                    if (ammoHints != null && ammoHints.Length > 0)
+                    {
+                        item["modAmmoHints"] = ammoHints;
+                    }
+                    equipment.Add(item);
                 }
             }
             List<object> apparel = new List<object>();

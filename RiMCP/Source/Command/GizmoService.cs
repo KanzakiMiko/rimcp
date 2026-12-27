@@ -322,10 +322,16 @@ namespace RiMCP.Command
         private static object Describe(Thing thing, GizmoEntry entry, bool full)
         {
             Command_Toggle toggle = entry.Command as Command_Toggle;
+            Command_Ability ability = entry.Command as Command_Ability;
             return Dto.Obj(
                 Dto.Field("id", entry.Id),
                 Dto.Field("label", Label(entry)),
                 Dto.Field("kind", entry.Kind),
+                Dto.Field("commandType", entry.Command.GetType().Name),
+                Dto.Field("actionType", entry.Origin.Type),
+                Dto.Field("abilityDefName", ability == null || ability.Ability == null || ability.Ability.def == null ? null : ability.Ability.def.defName),
+                Dto.Field("tutorTag", string.IsNullOrEmpty(entry.Command.tutorTag) ? null : entry.Command.tutorTag),
+                Dto.Field("iconName", entry.Command.icon == null ? null : entry.Command.icon.name),
                 Dto.Field("on", toggle == null || toggle.isActive == null ? null : (object)toggle.isActive()),
                 Dto.Field("takes", entry.Kind == "target" ? Takes(entry.Command) : null),
                 Dto.Field("needsDestination", entry.Kind == "target" && Destination(entry.Command) ? (object)true : null),

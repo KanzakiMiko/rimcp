@@ -28,6 +28,11 @@ namespace RiMCP.Read
             string kind = string.IsNullOrWhiteSpace(context.Request.Get("kind")) ? "thing" : context.Request.Get("kind");
             string query = context.Request.Get("query") ?? "";
             string category = context.Request.Get("category");
+            string productDefName = context.Request.Get("productDefName");
+            if (!string.IsNullOrWhiteSpace(productDefName) && string.IsNullOrWhiteSpace(context.Request.Get("kind")))
+            {
+                kind = "recipe";
+            }
 
             IEnumerable<Def> source;
             if (IsAllKind(kind))
@@ -51,14 +56,17 @@ namespace RiMCP.Read
             // Indexes are already sorted, so the page stops scanning once it is full.
             source = source
                 .Where(def => MatchesQuery(def, query))
-                .Where(def => MatchesCategory(def, category));
+                .Where(def => MatchesCategory(def, category))
+                .Where(def => MatchesProduct(def, productDefName));
 
+            ReadDetail itemDetail = !string.IsNullOrWhiteSpace(productDefName) ? ReadDetail.Full : ReadDetail.Summary;
             Page<Def> page = new Page<Def>(source, context.Request);
             return ReadEnvelope.Ok(context, Dto.Obj(
                 Dto.Field("kind", kind),
                 Dto.Field("query", query),
                 Dto.Field("category", category),
-                Dto.Field("defs", page.Items.Select(def => SerializeDef(def, ReadDetail.Summary)).ToArray())),
+                Dto.Field("productDefName", productDefName),
+                Dto.Field("defs", page.Items.Select(def => SerializeDef(def, itemDetail)).ToArray())),
                 page.Truncated,
                 page.NextCursor);
         }
@@ -405,8 +413,87 @@ namespace RiMCP.Read
                     : def.statBases.OrderBy(stat => stat.stat.defName).Select(stat => Dto.Obj(
                         Dto.Field("stat", stat.stat.defName),
                         Dto.Field("value", stat.value))).ToArray();
+                object[] ammoHints = ExtractModAmmoHints(def);
+                if (ammoHints != null && ammoHints.Length > 0)
+                {
+                    dto["modAmmoHints"] = ammoHints;
+                }
             }
             return dto;
+        }
+
+        internal static object[] ExtractModAmmoHints(ThingDef def)
+        {
+            if (def == null) return null;
+            List<object> hints = new List<object>();
+            List<object> containers = new List<object>();
+            if (def.comps != null) containers.AddRange(def.comps.Cast<object>());
+            if (def.modExtensions != null) containers.AddRange(def.modExtensions.Cast<object>());
+
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            foreach (object obj in containers)
+            {
+                if (obj == null) continue;
+                Type t = obj.GetType();
+                string typeName = t.Name;
+                bool ammoTyped = typeName.IndexOf("Ammo", StringComparison.OrdinalIgnoreCase) >= 0
+                    || typeName.IndexOf("Reload", StringComparison.OrdinalIgnoreCase) >= 0
+                    || typeName.IndexOf("Magazine", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                foreach (FieldInfo f in t.GetFields(flags))
+                {
+                    string fn = f.Name;
+                    bool interesting = ammoTyped
+                        || fn.IndexOf("ammo", StringComparison.OrdinalIgnoreCase) >= 0
+                        || fn.IndexOf("magazine", StringComparison.OrdinalIgnoreCase) >= 0
+                        || fn.IndexOf("caliber", StringComparison.OrdinalIgnoreCase) >= 0
+                        || fn.IndexOf("cartridge", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (!interesting) continue;
+                    object val = null;
+                    try { val = f.GetValue(obj); } catch { continue; }
+                    if (val == null) continue;
+                    if (val is Def d)
+                    {
+                        hints.Add(Dto.Obj(Dto.Field("source", typeName), Dto.Field("field", fn), Dto.Field("defName", d.defName), Dto.Field("label", d.label)));
+                    }
+                    else if (val is string s && !string.IsNullOrWhiteSpace(s))
+                    {
+                        hints.Add(Dto.Obj(Dto.Field("source", typeName), Dto.Field("field", fn), Dto.Field("value", s)));
+                    }
+                    else if (val is int iv || val is float fv)
+                    {
+                        hints.Add(Dto.Obj(Dto.Field("source", typeName), Dto.Field("field", fn), Dto.Field("value", val)));
+                    }
+                    else if (val is IEnumerable en && !(val is string))
+                    {
+                        List<string> defs = new List<string>();
+                        foreach (object item in en)
+                        {
+                            if (item is Def idf) defs.Add(idf.defName + (string.IsNullOrEmpty(idf.label) ? "" : " (" + idf.label + ")"));
+                            else if (item is ThingDefCountClass tdc && tdc.thingDef != null) defs.Add(tdc.thingDef.defName + " x" + tdc.count);
+                            if (defs.Count >= 12) break;
+                        }
+                        if (defs.Count > 0)
+                        {
+                            hints.Add(Dto.Obj(Dto.Field("source", typeName), Dto.Field("field", fn), Dto.Field("items", defs.ToArray())));
+                        }
+                    }
+                    if (hints.Count >= 20) break;
+                }
+            }
+            return hints.Count == 0 ? null : hints.ToArray();
+        }
+
+        private static bool MatchesProduct(Def def, string productDefName)
+        {
+            if (string.IsNullOrWhiteSpace(productDefName)) return true;
+            RecipeDef recipe = def as RecipeDef;
+            if (recipe == null || recipe.products == null) return false;
+            string q = productDefName.Trim();
+            return recipe.products.Any(p => p != null && p.thingDef != null &&
+                (string.Equals(p.thingDef.defName, q, StringComparison.OrdinalIgnoreCase) ||
+                 p.thingDef.defName.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 (p.thingDef.label != null && p.thingDef.label.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)));
         }
 
         private static object SerializeRecipeDef(RecipeDef recipe, ReadDetail detail)
@@ -421,12 +508,25 @@ namespace RiMCP.Read
                     ? new object[0]
                     : recipe.products.Select(product => Dto.Obj(
                         Dto.Field("defName", product.thingDef == null ? null : product.thingDef.defName),
+                        Dto.Field("label", product.thingDef == null ? null : product.thingDef.label),
                         Dto.Field("count", product.count))).ToArray();
                 dto["ingredients"] = recipe.ingredients == null
                     ? new object[0]
                     : recipe.ingredients.Select(ingredient => Dto.Obj(
                         Dto.Field("count", ingredient.GetBaseCount()),
                         Dto.Field("filterSummary", ingredient.filter == null ? null : ingredient.filter.Summary))).ToArray();
+                dto["recipeUsers"] = recipe.AllRecipeUsers == null
+                    ? new object[0]
+                    : recipe.AllRecipeUsers.Where(u => u != null).Select(u => Dto.Obj(
+                        Dto.Field("defName", u.defName),
+                        Dto.Field("label", u.label))).ToArray();
+                List<ResearchProjectDef> reqs = new List<ResearchProjectDef>();
+                if (recipe.researchPrerequisite != null) reqs.Add(recipe.researchPrerequisite);
+                if (recipe.researchPrerequisites != null) reqs.AddRange(recipe.researchPrerequisites.Where(r => r != null && !reqs.Contains(r)));
+                dto["researchPrerequisites"] = reqs.Select(r => Dto.Obj(
+                    Dto.Field("defName", r.defName),
+                    Dto.Field("label", r.label),
+                    Dto.Field("finished", r.IsFinished))).ToArray();
             }
             return dto;
         }

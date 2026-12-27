@@ -79,7 +79,7 @@ namespace RiMCP.Command
             { "FloatMenuOptionProvider_RescuePawn", null },
             { "FloatMenuOptionProvider_ReturnSlaveToBed", null },
             { "FloatMenuOptionProvider_Romance", null },
-            { "FloatMenuOptionProvider_StartRitual", RitualWindow },
+            { "FloatMenuOptionProvider_StartRitual", null },
             { "FloatMenuOptionProvider_Strip", null },
             { "FloatMenuOptionProvider_Trade", null },
             { "FloatMenuOptionProvider_TransferEntity", "It asks for a holding platform, which RimMCP cannot check first yet." },

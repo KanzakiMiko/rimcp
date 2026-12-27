@@ -137,6 +137,10 @@ namespace RiMCP.Command
             {
                 throw new CommandException(404, "Unknown animal ThingDef: " + body.AnimalDefName);
             }
+            if (animal.race == null || !animal.race.Animal)
+            {
+                throw new CommandException(400, "ThingDef '" + animal.defName + "' is not an animal.");
+            }
 
             AutoSlaughterConfig cfg = mgr.configs.FirstOrDefault(c => c != null && c.animal == animal);
             if (cfg == null)

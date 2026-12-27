@@ -54,7 +54,7 @@ namespace RiMCP.Command
                 if (!string.IsNullOrWhiteSpace(body.Stuff))
                 {
                     stuff = DefDatabase<ThingDef>.GetNamedSilentFail(body.Stuff.Trim());
-                    if (stuff == null || !stuff.IsStuff || !terrain.stuffCategories.Any(cat => stuff.stuffProps != null && stuff.stuffProps.CanMake(terrain)))
+                    if (stuff == null || !stuff.IsStuff || terrain.stuffCategories == null || !terrain.stuffCategories.Any(cat => stuff.stuffProps != null && stuff.stuffProps.CanMake(terrain)))
                     {
                         throw new CommandException(400, "Invalid stuff '" + body.Stuff + "' for terrain '" + terrain.defName + "'.");
                     }
@@ -118,6 +118,7 @@ namespace RiMCP.Command
                 Blueprint_Build placed = GenConstruct.PlaceBlueprintForBuild(terrain, cell, map, Rot4.North, Faction.OfPlayer, stuff);
                 if (placed != null)
                 {
+                    map.designationManager.TryRemoveDesignation(cell, DesignationDefOf.RemoveFloor);
                     applied++;
                     appliedCells.Add(cell);
                 }
@@ -204,8 +205,7 @@ namespace RiMCP.Command
                 AcceptanceReport report = designator.CanDesignateCell(cell);
                 if (!report.Accepted)
                 {
-                    TerrainDef cur = cell.GetTerrain(map);
-                    if (cur != null && !cur.Removable)
+                    if (!map.terrainGrid.CanRemoveTopLayerAt(cell))
                     {
                         satisfied++;
                     }

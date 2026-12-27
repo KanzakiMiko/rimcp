@@ -102,6 +102,10 @@ namespace RiMCP.Command
 
             string pawnId = route["pawnId"];
             Pawn pawn = CommandUtil.ResolveSpawnedPawn(context, pawnId);
+            if (pawn.Dead)
+            {
+                throw new CommandException(409, "Cannot add medical bills to a dead pawn.");
+            }
             if (pawn.BillStack == null)
             {
                 throw new CommandException(409, "Pawn does not support medical bills.");
@@ -119,6 +123,10 @@ namespace RiMCP.Command
             if (recipe == null)
             {
                 throw new CommandException(404, "RecipeDef not found: " + body.RecipeDefName);
+            }
+            if (pawn.def == null || pawn.def.AllRecipes == null || !pawn.def.AllRecipes.Contains(recipe))
+            {
+                throw new CommandException(409, "Recipe '" + recipe.defName + "' is not a valid medical recipe for " + pawn.LabelShort + ".");
             }
             if (!recipe.AvailableNow || !recipe.AvailableOnNow(pawn))
             {
@@ -170,11 +178,11 @@ namespace RiMCP.Command
             }
 
             Bill_Medical bill = new Bill_Medical(recipe, null);
-            pawn.BillStack.AddBill(bill);
             if (targetPart != null)
             {
                 bill.Part = targetPart;
             }
+            pawn.BillStack.AddBill(bill);
 
             AgentLog.Done("Added medical bill '" + bill.LabelCap + "' on " + AgentLog.Name(pawn), pawn);
             return CommandEnvelope.Ok(context, true, Dto.Obj(
@@ -229,6 +237,10 @@ namespace RiMCP.Command
 
             string pawnId = route["pawnId"];
             Pawn pawn = CommandUtil.ResolveSpawnedPawn(context, pawnId);
+            if (!pawn.IsPlayerControlled && !pawn.IsPrisonerOfColony && !pawn.IsColonyAnimal)
+            {
+                throw new CommandException(409, "Pawn is not managed by the colony.");
+            }
             if (pawn.playerSettings == null)
             {
                 throw new CommandException(409, "Pawn has no player medical settings.");

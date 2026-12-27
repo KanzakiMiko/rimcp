@@ -49,6 +49,10 @@ namespace RiMCP.Read
             {
                 return BridgeResponse.Error(404, "Room not found at the specified location or roomId.");
             }
+            if (room.Fogged)
+            {
+                return BridgeResponse.Error(409, "Room is fogged/unexplored.");
+            }
 
             Dictionary<string, object> stats = new Dictionary<string, object>();
             if (!room.PsychologicallyOutdoors)

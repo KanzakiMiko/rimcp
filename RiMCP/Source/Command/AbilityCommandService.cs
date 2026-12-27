@@ -45,7 +45,7 @@ namespace RiMCP.Command
                 throw new CommandException(404, "Pawn " + pawn.LabelShort + " does not have ability '" + body.AbilityDefName + "'. Available: " + (known.Length > 0 ? string.Join(", ", known) : "none"));
             }
 
-            AgentLog.About("Cast " + ability.def.label + " with " + AgentLog.Name(pawn), pawn);
+            AgentLog.About("Cast " + ReadUtil.DefLabel(ability.def) + " with " + AgentLog.Name(pawn), pawn);
 
             string disabledReason;
             if (ability.GizmoDisabled(out disabledReason))
@@ -110,7 +110,7 @@ namespace RiMCP.Command
             }
 
             ability.QueueCastingJob(target, dest);
-            AgentLog.Done("Queued ability '" + ability.def.label + "' for " + AgentLog.Name(pawn), pawn);
+            AgentLog.Done("Queued ability '" + ReadUtil.DefLabel(ability.def) + "' for " + AgentLog.Name(pawn), pawn);
 
             return CommandEnvelope.Ok(context, true, Dto.Obj(
                 Dto.Field("pawn", CommandUtil.PawnSummary(pawn)),

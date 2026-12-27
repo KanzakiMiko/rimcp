@@ -106,6 +106,10 @@ namespace RiMCP.Command
             {
                 throw new CommandException(400, "Invalid destinationTile: " + body.DestinationTile);
             }
+            if (destTile == map.Tile)
+            {
+                throw new CommandException(400, "Field 'destinationTile' must differ from the colony's current map tile.");
+            }
 
             List<Pawn> pawns = new List<Pawn>();
             List<Pawn> downedPawns = new List<Pawn>();
@@ -114,6 +118,14 @@ namespace RiMCP.Command
                 Pawn p = PawnReadService.FindPawn(map, pid.Trim());
                 if (p == null) throw new CommandException(404, "Pawn not found on map: " + pid);
                 if (p.Dead) throw new CommandException(409, "Pawn " + p.LabelShort + " is dead.");
+                if (!p.IsColonist && !p.IsColonyAnimal && !p.IsPrisonerOfColony && !p.IsSlaveOfColony && !p.IsColonyMech)
+                {
+                    throw new CommandException(409, "Pawn " + p.LabelShort + " does not belong to the colony and cannot join a player caravan.");
+                }
+                if (p.InMentalState)
+                {
+                    throw new CommandException(409, "Pawn " + p.LabelShort + " is currently in a mental state.");
+                }
                 if (CaravanFormingUtility.IsFormingCaravan(p))
                 {
                     throw new CommandException(409, "Pawn " + p.LabelShort + " is already forming a caravan.");
@@ -122,7 +134,8 @@ namespace RiMCP.Command
                 else pawns.Add(p);
             }
 
-            if (!pawns.Any(p => p.IsFreeColonist))
+            Pawn leadColonist = pawns.FirstOrDefault(p => p.IsFreeColonist);
+            if (leadColonist == null)
             {
                 throw new CommandException(409, "A caravan must include at least one non-downed free colonist.");
             }
@@ -158,18 +171,18 @@ namespace RiMCP.Command
             }
 
             IntVec3 exitSpot;
-            if (!RCellFinder.TryFindBestExitSpot(pawns[0], out exitSpot, TraverseMode.ByPawn))
+            if (!RCellFinder.TryFindBestExitSpot(leadColonist, out exitSpot, TraverseMode.ByPawn))
             {
                 throw new CommandException(409, "Could not find a reachable map exit spot for the caravan.");
             }
             IntVec3 meetingPoint;
-            if (!RCellFinder.TryFindRandomSpotJustOutsideColony(pawns[0], out meetingPoint))
+            if (!RCellFinder.TryFindRandomSpotJustOutsideColony(leadColonist, out meetingPoint))
             {
-                meetingPoint = pawns[0].Position;
+                meetingPoint = leadColonist.Position;
             }
 
             CaravanFormingUtility.StartFormingCaravan(pawns, downedPawns, Faction.OfPlayer, transferables, meetingPoint, exitSpot, map.Tile, destTile);
-            AgentLog.Done("Started forming caravan with " + AgentLog.Count(pawns.Count + downedPawns.Count, "pawn") + " heading to tile " + destTile.tileId, pawns[0]);
+            AgentLog.Done("Started forming caravan with " + AgentLog.Count(pawns.Count + downedPawns.Count, "pawn") + " heading to tile " + destTile.tileId, leadColonist);
 
             return CommandEnvelope.Ok(context, true, Dto.Obj(
                 Dto.Field("started", true),

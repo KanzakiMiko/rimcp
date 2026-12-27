@@ -25,6 +25,20 @@ namespace RiMCP.Command
             {
                 throw new CommandException(409, "Pawn must be a colony prisoner or slave.");
             }
+            if (body.Release != true &&
+                string.IsNullOrWhiteSpace(body.InteractionMode) &&
+                string.IsNullOrWhiteSpace(body.ExclusiveInteractionMode) &&
+                string.IsNullOrWhiteSpace(body.SlaveInteractionMode) &&
+                (body.NonExclusiveInteractions == null || body.NonExclusiveInteractions.Length == 0) &&
+                string.IsNullOrWhiteSpace(body.ConversionIdeoId) &&
+                !body.GetsFood.HasValue)
+            {
+                throw new CommandException(400, "Provide at least one setting to change (interactionMode, exclusiveInteractionMode, nonExclusiveInteractions, slaveInteractionMode, getsFood, conversionIdeoId, or release).");
+            }
+            if (body.Release == true && (!string.IsNullOrWhiteSpace(body.ExclusiveInteractionMode) || !string.IsNullOrWhiteSpace(body.InteractionMode)))
+            {
+                throw new CommandException(400, "Do not combine release=true with another interactionMode/exclusiveInteractionMode.");
+            }
 
             AgentLog.About("Change prisoner/slave mode for " + AgentLog.Name(pawn), pawn);
 
@@ -77,6 +91,7 @@ namespace RiMCP.Command
                     PrisonerInteractionModeDef modeDef = ResolvePrisonerMode(requestedMode);
                     if (modeDef.isNonExclusiveInteraction)
                     {
+                        ValidateModeAvailability(pawn, modeDef);
                         if (!pawn.guest.IsInteractionEnabled(modeDef))
                         {
                             pawn.guest.ToggleNonExclusiveInteraction(modeDef, true);
@@ -86,7 +101,7 @@ namespace RiMCP.Command
                     }
                     else
                     {
-                        ValidateExclusiveMode(pawn, modeDef);
+                        ValidateModeAvailability(pawn, modeDef);
                         if (pawn.guest.ExclusiveInteractionMode != modeDef)
                         {
                             pawn.guest.SetExclusiveInteraction(modeDef);
@@ -136,6 +151,10 @@ namespace RiMCP.Command
                     if (!def.isNonExclusiveInteraction)
                     {
                         throw new CommandException(400, "'" + def.defName + "' is an exclusive mode; pass it in exclusiveInteractionMode instead.");
+                    }
+                    if (item.Enabled.Value)
+                    {
+                        ValidateModeAvailability(pawn, def);
                     }
                     bool cur = pawn.guest.IsInteractionEnabled(def);
                     if (cur != item.Enabled.Value)
@@ -287,14 +306,30 @@ namespace RiMCP.Command
             return def;
         }
 
-        private static void ValidateExclusiveMode(Pawn pawn, PrisonerInteractionModeDef mode)
+        private static void ValidateModeAvailability(Pawn pawn, PrisonerInteractionModeDef mode)
         {
             if (!mode.allowOnWildMan && WildManUtility.IsWildMan(pawn))
                 throw new CommandException(409, "Mode '" + mode.defName + "' is not available for wild people.");
             if (mode.hideIfNotRecruitable && !pawn.guest.Recruitable)
                 throw new CommandException(409, "Mode '" + mode.defName + "' is not available for unwavering/non-recruitable prisoners.");
+            if (mode.hideIfNoBloodfeeders && pawn.MapHeld != null &&
+                (!ModsConfig.BiotechActive || !pawn.MapHeld.mapPawns.FreeColonistsAndPrisonersSpawned.Any(p => p.IsBloodfeeder())))
+                throw new CommandException(409, "Mode '" + mode.defName + "' requires a bloodfeeder in the colony.");
+            if (mode.hideOnHemogenicPawns && ModsConfig.BiotechActive && pawn.genes != null && pawn.genes.HasActiveGene(GeneDefOf.Hemogenic))
+                throw new CommandException(409, "Mode '" + mode.defName + "' is not available for hemogenic prisoners.");
             if (!mode.allowInClassicIdeoMode && Find.IdeoManager != null && Find.IdeoManager.classicMode)
                 throw new CommandException(409, "Mode '" + mode.defName + "' is not available in classic ideoligion mode.");
+            if (ModsConfig.AnomalyActive)
+            {
+                if (mode.hideIfNotStudiableAsPrisoner)
+                {
+                    CompStudiable studiable = pawn.TryGetComp<CompStudiable>();
+                    if (studiable == null || !studiable.EverStudiable() || !pawn.kindDef.studiableAsPrisoner || pawn.everLostEgo)
+                        throw new CommandException(409, "Mode '" + mode.defName + "' requires a prisoner that can be studied.");
+                }
+                if (mode.hideIfGrayFleshNotAppeared && (Find.Anomaly == null || !Find.Anomaly.hasSeenGrayFlesh))
+                    throw new CommandException(409, "Mode '" + mode.defName + "' is not available until gray flesh has appeared.");
+            }
         }
 
         [DataContract]

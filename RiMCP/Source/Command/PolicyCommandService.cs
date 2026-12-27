@@ -269,7 +269,15 @@ namespace RiMCP.Command
                     {
                         throw new CommandException(404, "Unknown drug ThingDef: " + spec.DrugDefName);
                     }
-                    DrugPolicyEntry entry = policy[drugDef];
+                    DrugPolicyEntry entry = null;
+                    for (int i = 0; i < policy.Count; i++)
+                    {
+                        if (policy[i] != null && policy[i].drug == drugDef)
+                        {
+                            entry = policy[i];
+                            break;
+                        }
+                    }
                     if (entry == null)
                     {
                         throw new CommandException(404, "Drug '" + drugDef.defName + "' is not present in this drug policy.");

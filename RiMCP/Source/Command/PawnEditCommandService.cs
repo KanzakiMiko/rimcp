@@ -255,6 +255,24 @@ namespace RiMCP.Command
                 }
             }
 
+            // 1b. Search buried corpses inside graves / sarcophagi
+            if (pawn == null && map.listerBuildings != null)
+            {
+                foreach (Building b in map.listerBuildings.allBuildingsColonist)
+                {
+                    Building_CorpseCasket casket = b as Building_CorpseCasket;
+                    if (casket == null || !casket.HasCorpse || casket.Corpse == null || casket.Corpse.InnerPawn == null) continue;
+                    if (MatchesPawnQuery(casket.Corpse.InnerPawn, query) || string.Equals(casket.Corpse.ThingID, query, StringComparison.OrdinalIgnoreCase))
+                    {
+                        Corpse buried = casket.Corpse;
+                        casket.EjectContents();
+                        foundCorpse = buried;
+                        pawn = buried.InnerPawn;
+                        break;
+                    }
+                }
+            }
+
             // 2. Search world dead pawns (covers eaten/destroyed corpses)
             if (pawn == null && Find.WorldPawns != null)
             {
@@ -365,6 +383,17 @@ namespace RiMCP.Command
                 gender = parsed;
             }
 
+            // Validate bondToPawnId before generating/spawning so an invalid id never leaks a pawn.
+            Pawn bondMaster = null;
+            if (!string.IsNullOrWhiteSpace(body.BondToPawnId))
+            {
+                bondMaster = PawnReadService.FindPawn(map, body.BondToPawnId.Trim());
+                if (bondMaster == null)
+                {
+                    throw new CommandException(404, "Bond target pawn not found: " + body.BondToPawnId);
+                }
+            }
+
             IntVec3 spot = ResolveSpawnSpot(map, body.X, body.Z, null);
             PawnGenerationRequest genReq = new PawnGenerationRequest(
                 kind,
@@ -401,21 +430,16 @@ namespace RiMCP.Command
             GenSpawn.Spawn(pawn, spot, map, WipeMode.Vanish);
 
             bool bonded = false;
-            if (!string.IsNullOrWhiteSpace(body.BondToPawnId))
+            if (bondMaster != null)
             {
-                Pawn master = PawnReadService.FindPawn(map, body.BondToPawnId.Trim());
-                if (master == null)
+                if (pawn.relations != null && !pawn.relations.DirectRelationExists(PawnRelationDefOf.Bond, bondMaster))
                 {
-                    throw new CommandException(404, "Bond target pawn not found: " + body.BondToPawnId);
-                }
-                if (pawn.relations != null && !pawn.relations.DirectRelationExists(PawnRelationDefOf.Bond, master))
-                {
-                    pawn.relations.AddDirectRelation(PawnRelationDefOf.Bond, master);
+                    pawn.relations.AddDirectRelation(PawnRelationDefOf.Bond, bondMaster);
                     bonded = true;
                 }
                 if (pawn.playerSettings != null && pawn.IsColonyAnimal)
                 {
-                    pawn.playerSettings.Master = master;
+                    pawn.playerSettings.Master = bondMaster;
                 }
             }
 

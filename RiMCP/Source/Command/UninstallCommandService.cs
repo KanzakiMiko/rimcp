@@ -135,6 +135,18 @@ namespace RiMCP.Command
                 throw new CommandException(409, "Item has no inner building definition.");
             }
 
+            if (buildingToReinstall != null)
+            {
+                if (buildingToReinstall.Faction != Faction.OfPlayer)
+                {
+                    throw new CommandException(409, "Building '" + buildingToReinstall.LabelShort + "' does not belong to the player faction and cannot be reinstalled.");
+                }
+                if (!buildingToReinstall.def.Minifiable)
+                {
+                    throw new CommandException(409, "Building '" + buildingToReinstall.LabelShort + "' is not minifiable and cannot be reinstalled.");
+                }
+            }
+
             Rot4 rot = ParseRotation(body.Rotation, innerThing.def.defaultPlacingRot);
             Thing thingToIgnore = minified != null ? (Thing)minified : buildingToReinstall;
 
@@ -144,6 +156,9 @@ namespace RiMCP.Command
                 throw new CommandException(409, "Cannot install " + innerThing.LabelShort + " at (" + cell.x + "," + cell.z + "): " + (string.IsNullOrWhiteSpace(canPlace.Reason) ? "blocked." : canPlace.Reason.StripTags()));
             }
 
+            // Mirror Designator_Install: clear any stale install/reinstall blueprint for this thing first.
+            InstallBlueprintUtility.CancelBlueprintsFor(innerThing);
+
             Blueprint_Install blueprint;
             if (minified != null)
             {
@@ -151,10 +166,6 @@ namespace RiMCP.Command
             }
             else
             {
-                if (!buildingToReinstall.def.Minifiable)
-                {
-                    throw new CommandException(409, "Building '" + buildingToReinstall.LabelShort + "' is not minifiable and cannot be reinstalled.");
-                }
                 blueprint = GenConstruct.PlaceBlueprintForReinstall(buildingToReinstall, cell, map, rot, Faction.OfPlayer);
             }
 

@@ -190,6 +190,14 @@ namespace RiMCP.Util
                 return;
             }
 
+            // RimWorld's Verse.TaggedString wraps a string (with implicit conversion) and can appear
+            // whenever a Def/Precept/Ritual Label property is passed directly to Dto.Field.
+            if (value.GetType().FullName == "Verse.TaggedString")
+            {
+                builder.Append(String(value.ToString()));
+                return;
+            }
+
             IDictionary dictionary = value as IDictionary;
             if (dictionary != null)
             {

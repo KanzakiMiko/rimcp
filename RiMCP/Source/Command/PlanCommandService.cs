@@ -78,9 +78,15 @@ namespace RiMCP.Command
                     throw new CommandException(400, "Creating a new plan requires 'add' rectangles.");
                 }
                 ColorDef color = ResolvePlanColor(body.Color);
+                // Plan(ColorDef, PlanManager) allocates a unique Plan ID via UniqueIDsManager
+                // and registers itself with map.planManager automatically; avoid double-registering
+                // which causes duplicate Plan_N IDs on save/reload.
                 plan = new Plan(color, pm);
                 plan.label = string.IsNullOrWhiteSpace(body.Label) ? pm.NewPlanName(color.label ?? "Plan") : body.Label.Trim();
-                pm.RegisterPlan(plan);
+                if (!pm.AllPlans.Contains(plan))
+                {
+                    pm.RegisterPlan(plan);
+                }
                 created = true;
                 changed = true;
             }

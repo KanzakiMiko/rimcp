@@ -213,6 +213,23 @@ namespace RiMCP.Read
             {
                 dto["relations"] = SerializeRelations(pawn);
             }
+            if (detail == ReadDetail.Full || request.Wants("abilities"))
+            {
+                dto["abilities"] = SerializeAbilities(pawn);
+                object psy = SerializePsychicEntropy(pawn);
+                if (psy != null)
+                {
+                    dto["psychicEntropy"] = psy;
+                }
+            }
+            if (pawn.IsPrisonerOfColony || pawn.IsSlaveOfColony || detail == ReadDetail.Full || request.Wants("guest"))
+            {
+                object guest = SerializeGuestInfo(pawn);
+                if (guest != null)
+                {
+                    dto["guest"] = guest;
+                }
+            }
             return dto;
         }
 
@@ -625,6 +642,120 @@ namespace RiMCP.Read
             return pawn.inventory.innerContainer
                 .Select(ThingSummary)
                 .ToArray();
+        }
+
+        public static object SerializeGuestInfo(Pawn pawn)
+        {
+            if (pawn == null || pawn.guest == null)
+            {
+                return null;
+            }
+            if (!pawn.IsPrisonerOfColony && !pawn.IsSlaveOfColony && pawn.guest.HostFaction != Faction.OfPlayer)
+            {
+                return null;
+            }
+            string[] nonExclusive = DefDatabase<PrisonerInteractionModeDef>.AllDefsListForReading
+                .Where(d => d != null && d.isNonExclusiveInteraction && pawn.guest.IsInteractionEnabled(d))
+                .Select(d => d.defName)
+                .ToArray();
+            FoodPolicy foodPolicy = pawn.foodRestriction == null ? null : pawn.foodRestriction.CurrentFoodPolicy;
+            bool getsFood = pawn.guest.CanBeBroughtFood && (foodPolicy == null || foodPolicy.filter == null || foodPolicy.filter.AllowedDefCount > 0);
+            return Dto.Obj(
+                Dto.Field("guestStatus", pawn.guest.GuestStatus.ToString()),
+                Dto.Field("exclusiveInteractionMode", pawn.guest.ExclusiveInteractionMode == null ? null : ReadUtil.Def(pawn.guest.ExclusiveInteractionMode)),
+                Dto.Field("nonExclusiveInteractions", nonExclusive),
+                Dto.Field("slaveInteractionMode", pawn.IsSlaveOfColony && pawn.guest.slaveInteractionMode != null ? ReadUtil.Def(pawn.guest.slaveInteractionMode) : null),
+                Dto.Field("getsFood", getsFood),
+                Dto.Field("foodPolicy", SerializePolicy(foodPolicy)),
+                Dto.Field("recruitable", pawn.guest.Recruitable),
+                Dto.Field("resistance", Math.Round(pawn.guest.resistance, 2)),
+                Dto.Field("will", Math.Round(pawn.guest.will, 2)),
+                Dto.Field("ideoForConversion", pawn.guest.ideoForConversion == null ? null : Dto.Obj(
+                    Dto.Field("id", pawn.guest.ideoForConversion.GetUniqueLoadID()),
+                    Dto.Field("name", pawn.guest.ideoForConversion.name))),
+                Dto.Field("ideoCertainty", pawn.ideo == null ? (object)null : Math.Round(pawn.ideo.Certainty, 3)),
+                Dto.Field("released", pawn.guest.Released));
+        }
+
+        public static object SerializeAbilities(Pawn pawn)
+        {
+            if (pawn == null || pawn.abilities == null)
+            {
+                return new object[0];
+            }
+            List<object> list = new List<object>();
+            foreach (Ability ability in pawn.abilities.AllAbilitiesForReading)
+            {
+                if (ability == null || ability.def == null) continue;
+                string disabledReason = null;
+                bool gizmoDisabled = false;
+                try
+                {
+                    gizmoDisabled = ability.GizmoDisabled(out disabledReason);
+                }
+                catch { }
+                AcceptanceReport canCastReport = true;
+                try
+                {
+                    canCastReport = ability.CanCast;
+                }
+                catch { }
+                bool canCast = !gizmoDisabled && canCastReport.Accepted;
+                string reason = !string.IsNullOrWhiteSpace(disabledReason)
+                    ? disabledReason.StripTags()
+                    : (!canCastReport.Accepted && !string.IsNullOrWhiteSpace(canCastReport.Reason) ? canCastReport.Reason.StripTags() : null);
+
+                string source = "Core";
+                if (ability.def.modContentPack != null)
+                {
+                    string pkg = ability.def.modContentPack.PackageId ?? "";
+                    if (pkg.IndexOf("royalty", StringComparison.OrdinalIgnoreCase) >= 0) source = "Royalty";
+                    else if (pkg.IndexOf("ideology", StringComparison.OrdinalIgnoreCase) >= 0) source = "Ideology";
+                    else if (pkg.IndexOf("biotech", StringComparison.OrdinalIgnoreCase) >= 0) source = "Biotech";
+                    else if (pkg.IndexOf("anomaly", StringComparison.OrdinalIgnoreCase) >= 0) source = "Anomaly";
+                    else if (pkg.IndexOf("odyssey", StringComparison.OrdinalIgnoreCase) >= 0) source = "Odyssey";
+                    else if (!ability.def.modContentPack.IsCoreMod) source = ability.def.modContentPack.Name ?? "Mod";
+                }
+
+                string targetMode = !ability.def.targetRequired
+                    ? "self"
+                    : (ability.def.targetWorldCell ? "worldCell" : "target");
+
+                list.Add(Dto.Obj(
+                    Dto.Field("defName", ability.def.defName),
+                    Dto.Field("label", ReadUtil.DefLabel(ability.def)),
+                    Dto.Field("source", source),
+                    Dto.Field("isPsycast", ability.def.IsPsycast),
+                    Dto.Field("level", ability.def.level > 0 ? (object)ability.def.level : null),
+                    Dto.Field("cooldownTicksRemaining", ability.CooldownTicksRemaining),
+                    Dto.Field("cooldownTicksTotal", ability.CooldownTicksTotal),
+                    Dto.Field("onCooldown", ability.OnCooldown),
+                    Dto.Field("canCast", canCast),
+                    Dto.Field("disabledReason", canCast ? null : reason),
+                    Dto.Field("psyfocusCost", ability.def.PsyfocusCost > 0f ? (object)Math.Round(ability.def.PsyfocusCost, 3) : null),
+                    Dto.Field("entropyGain", ability.def.EntropyGain > 0f ? (object)Math.Round(ability.def.EntropyGain, 1) : null),
+                    Dto.Field("targetMode", targetMode)));
+            }
+            return list.ToArray();
+        }
+
+        public static object SerializePsychicEntropy(Pawn pawn)
+        {
+            if (pawn == null || pawn.psychicEntropy == null)
+            {
+                return null;
+            }
+            int level = pawn.GetPsylinkLevel();
+            if (level <= 0 && !pawn.psychicEntropy.NeedsPsyfocus)
+            {
+                return null;
+            }
+            return Dto.Obj(
+                Dto.Field("psylinkLevel", level),
+                Dto.Field("psyfocus", Math.Round(pawn.psychicEntropy.CurrentPsyfocus, 3)),
+                Dto.Field("targetPsyfocus", Math.Round(pawn.psychicEntropy.TargetPsyfocus, 3)),
+                Dto.Field("entropy", Math.Round(pawn.psychicEntropy.EntropyValue, 1)),
+                Dto.Field("maxEntropy", Math.Round(pawn.psychicEntropy.MaxEntropy, 1)));
         }
 
         public static object SerializeRelations(Pawn pawn)

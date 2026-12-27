@@ -99,3 +99,102 @@
 - **Goal**:
   - Expose stable non-localized metadata alongside localized labels (e.g. `jobDefName` / `commandType` / `defName` where determinable) so automation stays locale-independent.
 
+---
+
+## Wave 3 — v1.4.0 Backlog (Flooring, Rooms, Prisoners, Policies & Logistics)
+
+### 14. [DONE v1.4.0] Flooring, Bridges & Surface Smoothing (`place_floor`, `remove_floor`, `smooth_surface`)
+- **Implemented**: Added `FloorCommandService.cs` with `place_floor` (`TerrainDef` validation, research & stuff checks, per-cell `GenConstruct.CanPlaceBlueprintAt` + `PlaceBlueprintForBuild`, and aggregate material deficit summary), `remove_floor` (`Designator_RemoveFloor`), and `smooth_surface` (`Designator_SmoothSurface`).
+- **Pain point**: `place_blueprint` only accepts `ThingDef` (buildings) and rejects `TerrainDef` (`StrawMatting`, `WoodPlankFloor`, `TileMarble`, `SterileTile`, bridges, paved roads). Because of this, agents could not lay `StrawMatting` (`草垫`) on bare kitchen dirt (`-1.0` cleanliness) to stop food poisoning (`烹饪环境脏乱`).
+- **Goal**:
+  - Add `place_floor(terrainDefName, rects, stuff?)` wrapping RimWorld's floor blueprint placement (`GenConstruct.PlaceBlueprintForBuild` for `TerrainDef` / `Designator_Build`) with per-cell validation and material-deficit reporting.
+  - Add `remove_floor(rects)` (`Designator_RemoveFloor`) and `smooth_surface(rects)` (`Designator_SmoothSurface` for natural rock floors & walls).
+
+### 15. [DONE v1.4.0] Roof Area Management (`set_roof_area`)
+- **Implemented**: Added `set_roof_area(kind: "buildRoof"|"noRoof", add?, remove?)` in `ZoneCommandService.cs` with RimWorld's mutual-exclusion rules, overhead-mountain thick-roof protection, and live `buildRoofCells`/`noRoofCells` counts.
+- **Pain point**: `set_area` only edits `home` and custom `Area_Allowed`, not `Area_BuildRoof` or `Area_NoRoof`. Agents cannot unroof a `SteamGeyser` / mortar pit / courtyard or manually roof outdoor workyards and stockpiles.
+- **Goal**:
+  - Add `set_roof_area(kind: "buildRoof" | "noRoof", add?: rects, remove?: rects)` (or extend `set_area` to accept `"buildRoof"` / `"noRoof"` area IDs) and expose roof-zone counts cleanly.
+
+### 16. [DONE v1.4.0] Prisoner & Slave Interaction Settings (`set_prisoner_mode`)
+- **Implemented**: Exposed `guest` diagnostics in `get_pawn` / `list_pawns` (`guestStatus`, `exclusiveInteractionMode`, `nonExclusiveInteractions`, `slaveInteractionMode`, `getsFood`, `resistance`, `will`, `ideoCertainty`, `ideoForConversion`) and added `PrisonerCommandService.cs` (`set_prisoner_mode` supporting Core, Ideology `Convert`, Biotech `HemogenFarm`/`Bloodfeed`, slave modes, food policy toggle, and release).
+- **Pain point**: After capturing a raider (`小圈子`), agents had no tool to set the Prisoner tab's interaction mode (`Recruit`, `Convert`, `ReduceResistance`, `Release`, `Execute`, `Enslave`, `HemogenFarm`) or food/medicine toggles, requiring manual UI clicks.
+- **Goal**:
+  - Expose current prisoner/slave guest settings (`interactionMode`, `exclusiveInteractionMode`, `getsFood`, `resistance`, `will`, `ideoCertainty`) in `get_pawn`.
+  - Add `set_prisoner_mode(pawnId, interactionMode?, exclusiveInteractionMode?, getsFood?, release?)` supporting Core, Ideology, and Biotech (`HemogenFarm`).
+
+### 17. [DONE v1.4.0] Uninstall & Reinstall Minified Buildings (`uninstall_building`, `install_building`)
+- **Implemented**: Added `UninstallCommandService.cs` with `uninstall_building` (`Designator_Uninstall`) and `install_building` (`GenConstruct.PlaceBlueprintForInstall` for `MinifiedThing` and `PlaceBlueprintForReinstall` for spawned minifiable buildings).
+- **Pain point**: Relocating existing beds, tables, stoves, sculptures, or workbenches currently forces `designate(deconstruct)` (wasting materials and losing Legendary/Masterwork quality), instead of minifying and reinstalling them.
+- **Goal**:
+  - Add `uninstall_building(buildingIds)` (`Designator_Uninstall`) and `install_building(minifiedThingId, x, z, rotation?)` (`GenConstruct.PlaceBlueprintForInstall`) so agents can renovate rooms and arrange sculptures/furniture cleanly.
+
+### 18. [DONE v1.4.0] Bill Ingredient, Quality & HitPoint Filter Editing (`set_bill_filter`)
+- **Implemented**: Exposed `ingredientFilter` summary (`summary`, `allowedDefCount`, `hpRange`, `qualityRange`, `specialFiltersOff`) in `ProductionReadService.SerializeBill`, and added `set_bill_filter` in `ProductionCommandService.cs` reusing `PolicyCommandService.ApplyThingFilterEdits`.
+- **Pain point**: `add_bill_to_workshop` and `set_bill` cannot edit a bill's `ingredientFilter` (e.g., restricting a Stonecutting bill to Marble vs Slate only, allowing/disallowing human corpses at a Butcher Table, restricting `TableSculpting` to Bones, or setting quality/HP thresholds for smelting/burning tainted gear).
+- **Goal**:
+  - Expose bill ingredient filter summary in `get_bill`.
+  - Add `set_bill_filter(billId, allow?, disallow?, allowAll?, disallowAll?, qualityRange?, hpRange?)` mirroring `set_storage` semantics.
+
+### 19. [DONE v1.4.0] Medical Bills, Surgeries & Self-Tend (`list_medical_bills`, `add_medical_bill`, `cancel_medical_bill`, `set_medical_settings`)
+- **Implemented**: Added `MedicalCommandService.cs` with `list_medical_bills` (active `Bill_Medical`s + available surgical/medical recipes & valid body parts), `add_medical_bill`, `cancel_medical_bill`, and 1-call `set_medical_settings` (`medicalCare` + `selfTend`).
+- **Pain point**: `add_bill_to_workshop` only targets workbenches; agents cannot queue pawn medical operations (install prosthetics/bionics/medieval iron arm, extract hemogen, administer drugs, anesthetize, euthanize) or toggle `selfTend`.
+- **Goal**:
+  - Add `list_medical_bills(pawnId)` (active surgery bills + available medical recipes) and `add_medical_bill(pawnId, recipeDefName, bodyPart?)` / `cancel_medical_bill`.
+  - Allow toggling `selfTend` and checking/updating `medicalCare` cleanly via `set_medical_settings` (or `set_pawn_assignment`).
+
+### 20. [DONE v1.4.0] Apparel, Food & Drug Policy Editor (`list_policies`, `edit_policy`)
+- **Implemented**: Added `PolicyCommandService.cs` with `list_policies` and `edit_policy` supporting create/rename/delete/setDefault, ThingFilter allow/disallow/HP/quality editing (Apparel, Food, Reading), and per-drug schedule editing (Drug).
+- **Pain point**: `set_pawn_assignment` can only assign existing policies, not create or edit them (e.g., auto-dropping tattered `<51%` or tainted apparel, banning raw/insect/rotten food, or scheduling mood/combat drugs).
+- **Goal**:
+  - Add `list_policies(kind: "apparel" | "food" | "drug" | "reading")` and `edit_policy` (create, rename, allow/disallow defs/categories, set HP/quality ranges or drug schedule frequencies).
+
+### 21. [DONE v1.4.0] Livestock Pen Markers & Auto-Slaughter (`set_pen_marker`, `get_auto_slaughter`, `set_auto_slaughter`)
+- **Implemented**: Added `RanchCommandService.cs` with `set_pen_marker` (`CompAnimalPenMarker.AnimalFilter`), `get_auto_slaughter` (configs + live herd counts by species/sex/age), and `set_auto_slaughter`.
+- **Pain point**: Ranching animals safely without TPS lag or starvation requires configuring pen marker animal filters and colony auto-slaughter caps, which currently have no MCP tools.
+- **Goal**:
+  - Add `set_pen_marker(buildingId, allow?, disallow?, allowAll?, disallowAll?)` and `get_auto_slaughter` / `set_auto_slaughter(animalDefName, maxTotal?, maxMales?, maxFemales?, maxMalesYoung?, maxFemalesYoung?)`.
+
+### 22. [DONE v1.4.0] World Map Caravans & Odyssey Gravship Controls (`list_world_settlements`, `form_caravan`, `order_caravan`)
+- **Implemented**: Added `CaravanCommandService.cs` with `list_world_settlements` (tradeable settlements with tile distances, active caravans, Odyssey `Building_GravEngine` status), `form_caravan` (`CaravanFormingUtility.StartFormingCaravan`), and `order_caravan` (`move`, `trade`, `visit`, `enter`, `stop`, `inspectGravship`).
+- **Pain point**: `list_world` is currently read-only; agents cannot form trade/quest caravans, route them to settlements, or operate transport pods / Odyssey Gravships.
+- **Goal**:
+  - Add `list_world_settlements` / `form_caravan` / `order_caravan` (move, trade, enter map, reform) and basic Odyssey Gravship launch/landing inspection & commands.
+
+---
+
+## Wave 3.5 — Live v1.3.1 Bugfixes & Cat-Rescue / Room / Ability Additions
+
+### 23. [DONE v1.4.0] Fix Two v1.3.1 Runtime Serialization / Save-Reload Bugs
+- **Implemented**:
+  - **Bug A**: Hardened `RiMCP/Source/Util/Json.cs` globally to serialize `Verse.TaggedString` as JSON strings, and converted `r.Label`, `roleChange.Label`, and `ritual.Label` explicitly via `.ToString()` in `RitualCommandService.cs`.
+  - **Bug B**: Removed duplicate `pm.RegisterPlan(plan)` in `PlanCommandService.cs` (since `new Plan(color, pm)` already allocates a unique `Plan_N` via `UniqueIDsManager.GetNextPlanID()` and registers itself in `PlanManager`), guarded by `if (!pm.AllPlans.Contains(plan))`.
+- **Bug A (`RitualCommandService.cs:253`)**: In `ActiveSummary()`, `Dto.Field("label", r.Label)` (and any `TaggedString` properties like `roleChange.Label` / `ritual.Label`) passes `Verse.TaggedString` directly into the JSON serializer, throwing `JsonSerializationException: Unsupported JSON value type: Verse.TaggedString` whenever `Dialog_BeginRitual` stays open.
+  - **Fix**: Explicitly convert `TaggedString` values to `string` (`.ToString()` / `.RawText`) before passing to `Dto.Field`, and also harden `Dto.Field` / JSON serializer to handle `Verse.TaggedString` globally.
+- **Bug B (`set_plan` duplicate unique load ID on save/load)**: Reloading a save containing plans created by `set_plan` logs `Exception registering Verse.Plan ... in loaded object directory with unique load ID Plan_N: An item with the same key has already been added.`
+  - **Fix**: Ensure newly created `Verse.Plan` instances allocate unique IDs through `Find.UniqueIDsManager.GetNextPlanID()` (and check whether `PlanManager.AddPlan` already handles registration so IDs never collide on reload).
+
+### 24. [DONE v1.4.0] Pawn Resurrection, Instant Heal & Pet/Pawn Spawn in Opt-In Editor Tools
+- **Implemented**: Added `resurrect_pawn` (searches map corpses and `Find.WorldPawns.AllPawnsDead`, resets `Discarded` state on eaten/destroyed corpses via `ForceSetStateToUnspawned`, resurrects with `ResurrectionUtility.TryResurrect`, heals injuries, spawns at target cell, clears colonist death memories), `healAll` & `clearMentalState` on `edit_pawn`, and `spawn_pawn` (with optional faction, name, gender, age, and `Bond` + master assignment) — all gated behind `Editor / Dev tools`.
+- **Pain point**: When our bonded cat `M` (`Cat5535`) was killed and eaten by an enraged Owlbear, `edit_pawn` could not locate dead pawns in `Find.WorldPawns.AllPawnsDead`, resurrect them, heal wounds, or spawn/swap pet species — forcing a manual cross-save XML transplant from `Autosave-8.rws` + `load_game`.
+- **Goal** (all gated behind `allowEditorTools`, off by default):
+  - Add `resurrect_pawn(pawnId, x?, z?, healAll?: true, clearDeathMemories?: true)` that searches both map corpses and `Find.WorldPawns.AllPawnsDead`, calls `ResurrectionUtility.TryResurrect` (or cleanly restores & spawns at `(x, z)` even when the corpse was destroyed/eaten), heals lethal injuries, and optionally removes `BondedAnimalDied` / `ColonistDied` memories from colonists.
+  - Add `healAll?: true` and `clearMentalState?: true` options to `edit_pawn`.
+  - Add `spawn_pawn(pawnKindDefName, x, z, faction?, name?, gender?, ageYears?, bondToPawnId?)` to spawn colony pets or custom pawns cleanly in-game without XML editing.
+
+### 25. [DONE v1.4.0] Room Diagnostics & Stockpile Capacity / Unroofed Counters (`get_room`)
+- **Implemented**: Added `RoomReadService.cs` (`get_room` by `(x,z)` or `roomId` with role, all `RoomStatDef` values, beds/tents, and temperature-control buildings) and enhanced `ZoneReadService.SerializeZone` for stockpiles with `occupiedCells`, `freeCells`, `unroofedCells`, and `roomTemperatureC`.
+- **Pain point**: Diagnosing why our master bedroom was `可怕的多人宿舍 (-7)` (two leftover `ModernTent`s) or why herbs deteriorated in stockpiles (`zone:0:6` unroofed, warehouse at `31.4°C`) required manually cross-checking `get_environment`, `list_buildings`, `get_map_view(layers=["roof"])`, and `capture_screenshot`.
+- **Goal**:
+  - Add `get_room(roomId | x, z)` returning room stats (role, impressiveness, beauty, cleanliness, space, temperature, list of beds/tents making it a Barracks, and cooling/heating buildings).
+  - Include `occupiedCells`, `freeCells`, `unroofedCells`, and `roomTemperatureC` directly in `list_zones` / `get_zone` for stockpiles so agents catch full, unroofed, or overheating storage instantly.
+
+### 26. [DONE v1.4.0] Structured Ability / Psycast / Ideology Role Power Casting (`cast_ability`)
+- **Implemented**: Added `include: ["abilities"]` + `psychicEntropy` summary to `PawnReadService` and `AbilityCommandService.cs` (`cast_ability` supporting self, thing/pawn `targetId`, `(x,z)`, and two-step destination cells).
+- **Pain point**: Now that pawns hold Royalty Psylinks (`Yeoman` / Level 1+) and Ideology roles (`Leader` `WorkDrive`/`CombatCommand`, `Moralist` `Counsel` to erase bad mood memories!), inspecting cooldowns/psyfocus/neural heat and casting abilities on target pawns currently requires sifting through raw `list_gizmos`.
+- **Goal**:
+  - Add `include: ["abilities"]` to `get_pawn` returning structured ability entries (`defName`, `label`, `source` = Royalty/Ideology/Mod, `cooldownTicksRemaining`, `canCast`, `disabledReason`, `psyfocusCost`, `targetMode`).
+  - Add `cast_ability(pawnId, abilityDefName, targetId?, x?, z?)` for clean 1-call psycasting, `WorkDrive`, `CombatCommand`, and `Counsel`!
+
+
+

@@ -194,6 +194,21 @@ namespace RiMCP.Command
                 }
             }
 
+            // 8. Heal all injuries/diseases/missing parts (editor/dev helper)
+            if (body.HealAll == true)
+            {
+                int healed = HealPawnCompletely(pawn);
+                changes.Add("healAll(" + healed + ")");
+            }
+
+            // 9. Clear active mental state
+            if (body.ClearMentalState == true && pawn.mindState != null && pawn.mindState.mentalStateHandler != null && pawn.InMentalState)
+            {
+                string prevState = pawn.MentalStateDef == null ? "mentalState" : pawn.MentalStateDef.defName;
+                pawn.mindState.mentalStateHandler.Reset();
+                changes.Add("clearMentalState(" + prevState + ")");
+            }
+
             if (changes.Count > 0)
             {
                 AgentLog.Done("Edited pawn " + pawn.LabelShort + ": " + string.Join(", ", changes.Take(4).ToArray()), pawn);
@@ -205,6 +220,321 @@ namespace RiMCP.Command
                     Dto.Field("name", pawn.Name == null ? null : pawn.Name.ToStringFull),
                     Dto.Field("ageBiologicalYears", pawn.ageTracker.AgeBiologicalYears))),
                 Dto.Field("changes", changes.ToArray())));
+        }
+
+        public static BridgeResponse ResurrectPawn(BridgeRequest request, RouteMatch route)
+        {
+            if (!BridgeRuntime.EditorToolsAllowed)
+            {
+                throw new CommandException(403, "Pawn resurrection is disabled. Enable 'Editor / Dev tools (live pawn editing)' in Mod Settings -> RimMCP -> Safety.");
+            }
+            ResurrectPawnBody body = CommandUtil.ReadBody<ResurrectPawnBody>(request);
+            CommandContext context = CommandUtil.ContextFor(body.MapId);
+            CommandUtil.RequireCurrentMap(context);
+            Map map = context.Map;
+
+            if (string.IsNullOrWhiteSpace(body.PawnId))
+            {
+                throw new CommandException(400, "Missing required field 'pawnId'.");
+            }
+
+            string query = body.PawnId.Trim();
+            Corpse foundCorpse = null;
+            Pawn pawn = null;
+
+            // 1. Search spawned corpses on the map
+            foreach (Thing t in map.listerThings.ThingsInGroup(ThingRequestGroup.Corpse))
+            {
+                Corpse c = t as Corpse;
+                if (c == null || c.InnerPawn == null) continue;
+                if (MatchesPawnQuery(c.InnerPawn, query) || string.Equals(c.ThingID, query, StringComparison.OrdinalIgnoreCase))
+                {
+                    foundCorpse = c;
+                    pawn = c.InnerPawn;
+                    break;
+                }
+            }
+
+            // 2. Search world dead pawns (covers eaten/destroyed corpses)
+            if (pawn == null && Find.WorldPawns != null)
+            {
+                pawn = Find.WorldPawns.AllPawnsDead.FirstOrDefault(p => MatchesPawnQuery(p, query));
+            }
+
+            // 3. Check if already alive on map
+            if (pawn == null)
+            {
+                Pawn alive = PawnReadService.FindPawn(map, query);
+                if (alive != null && !alive.Dead)
+                {
+                    throw new CommandException(409, "Pawn '" + alive.LabelShort + "' is already alive.");
+                }
+                throw new CommandException(404, "Dead pawn or corpse not found on map or in WorldPawns: " + body.PawnId);
+            }
+
+            bool healAll = body.HealAll ?? true;
+            bool clearMemories = body.ClearDeathMemories ?? true;
+            IntVec3 desiredSpot = ResolveSpawnSpot(map, body.X, body.Z, foundCorpse != null ? (IntVec3?)foundCorpse.Position : null);
+
+            bool corpseWasMissing = foundCorpse == null;
+            if (pawn.Discarded)
+            {
+                // Eaten/destroyed corpses can leave the inner Pawn marked Discarded, which
+                // causes ResurrectionUtility.TryResurrect to refuse unless reset to Unspawned.
+                pawn.ForceSetStateToUnspawned();
+            }
+            ResurrectionParams parms = new ResurrectionParams
+            {
+                restoreMissingParts = true,
+                removeDiedThoughts = clearMemories,
+                noLord = true,
+                dontSpawn = corpseWasMissing,
+                gettingScarsChance = 0f
+            };
+
+            bool ok = ResurrectionUtility.TryResurrect(pawn, parms);
+            if (!ok && pawn.Dead)
+            {
+                throw new CommandException(500, "ResurrectionUtility.TryResurrect failed for " + pawn.LabelShort + ".");
+            }
+
+            if (healAll)
+            {
+                HealPawnCompletely(pawn);
+            }
+
+            if (!pawn.Spawned)
+            {
+                if (Find.WorldPawns != null && Find.WorldPawns.Contains(pawn))
+                {
+                    Find.WorldPawns.RemovePawn(pawn);
+                }
+                GenSpawn.Spawn(pawn, desiredSpot, map, WipeMode.Vanish);
+            }
+            else if (body.X.HasValue && body.Z.HasValue)
+            {
+                pawn.Position = desiredSpot;
+                if (pawn.pather != null) pawn.pather.StopDead();
+            }
+
+            int clearedMemories = 0;
+            if (clearMemories)
+            {
+                clearedMemories = ClearColonyDeathMemories(map);
+            }
+
+            AgentLog.Done("Resurrected " + pawn.LabelShort + (corpseWasMissing ? " (restored from WorldPawns)" : ""), pawn);
+            return CommandEnvelope.Ok(context, true, Dto.Obj(
+                Dto.Field("pawn", SummaryDto.Pawn(pawn)),
+                Dto.Field("position", ReadUtil.Cell(pawn.Position)),
+                Dto.Field("corpseWasMissing", corpseWasMissing),
+                Dto.Field("healedAll", healAll),
+                Dto.Field("clearedDeathMemories", clearedMemories)));
+        }
+
+        public static BridgeResponse SpawnPawn(BridgeRequest request, RouteMatch route)
+        {
+            if (!BridgeRuntime.EditorToolsAllowed)
+            {
+                throw new CommandException(403, "Pawn spawning is disabled. Enable 'Editor / Dev tools (live pawn editing)' in Mod Settings -> RimMCP -> Safety.");
+            }
+            SpawnPawnBody body = CommandUtil.ReadBody<SpawnPawnBody>(request);
+            CommandContext context = CommandUtil.ContextFor(body.MapId);
+            CommandUtil.RequireCurrentMap(context);
+            Map map = context.Map;
+
+            if (string.IsNullOrWhiteSpace(body.PawnKindDefName))
+            {
+                throw new CommandException(400, "Missing required field 'pawnKindDefName'.");
+            }
+            PawnKindDef kind = DefDatabase<PawnKindDef>.GetNamedSilentFail(body.PawnKindDefName.Trim());
+            if (kind == null)
+            {
+                throw new CommandException(404, "Unknown PawnKindDef: " + body.PawnKindDefName);
+            }
+
+            Faction faction = ResolveSpawnFaction(body.Faction);
+            Gender? gender = null;
+            if (!string.IsNullOrWhiteSpace(body.Gender))
+            {
+                Gender parsed;
+                if (!Enum.TryParse(body.Gender.Trim(), true, out parsed))
+                {
+                    throw new CommandException(400, "Unknown gender '" + body.Gender + "' (use Male, Female, or None).");
+                }
+                gender = parsed;
+            }
+
+            IntVec3 spot = ResolveSpawnSpot(map, body.X, body.Z, null);
+            PawnGenerationRequest genReq = new PawnGenerationRequest(
+                kind,
+                faction,
+                PawnGenerationContext.NonPlayer,
+                tile: map.Tile,
+                forceGenerateNewPawn: true,
+                allowDead: false,
+                allowDowned: false,
+                canGeneratePawnRelations: false,
+                fixedBiologicalAge: body.AgeYears.HasValue ? (float?)body.AgeYears.Value : null,
+                fixedGender: gender);
+
+            Pawn pawn = PawnGenerator.GeneratePawn(genReq);
+            if (pawn == null)
+            {
+                throw new CommandException(500, "PawnGenerator returned null for " + kind.defName + ".");
+            }
+
+            if (!string.IsNullOrWhiteSpace(body.Name))
+            {
+                string trimmed = body.Name.Trim();
+                if (pawn.RaceProps != null && pawn.RaceProps.Humanlike && trimmed.Contains(" "))
+                {
+                    string[] parts = trimmed.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                    pawn.Name = new NameTriple(parts[0], parts[0], parts[parts.Length - 1]);
+                }
+                else
+                {
+                    pawn.Name = new NameSingle(trimmed);
+                }
+            }
+
+            GenSpawn.Spawn(pawn, spot, map, WipeMode.Vanish);
+
+            bool bonded = false;
+            if (!string.IsNullOrWhiteSpace(body.BondToPawnId))
+            {
+                Pawn master = PawnReadService.FindPawn(map, body.BondToPawnId.Trim());
+                if (master == null)
+                {
+                    throw new CommandException(404, "Bond target pawn not found: " + body.BondToPawnId);
+                }
+                if (pawn.relations != null && !pawn.relations.DirectRelationExists(PawnRelationDefOf.Bond, master))
+                {
+                    pawn.relations.AddDirectRelation(PawnRelationDefOf.Bond, master);
+                    bonded = true;
+                }
+                if (pawn.playerSettings != null && pawn.IsColonyAnimal)
+                {
+                    pawn.playerSettings.Master = master;
+                }
+            }
+
+            AgentLog.Done("Spawned " + pawn.LabelShort + " (" + kind.defName + ")", pawn);
+            return CommandEnvelope.Ok(context, true, Dto.Obj(
+                Dto.Field("pawn", SummaryDto.Pawn(pawn)),
+                Dto.Field("kindDef", ReadUtil.Def(kind)),
+                Dto.Field("position", ReadUtil.Cell(pawn.Position)),
+                Dto.Field("bonded", bonded)));
+        }
+
+        private static int HealPawnCompletely(Pawn pawn)
+        {
+            if (pawn == null || pawn.health == null || pawn.health.hediffSet == null) return 0;
+            int removed = 0;
+            List<Hediff> snapshot = pawn.health.hediffSet.hediffs.ToList();
+            foreach (Hediff h in snapshot)
+            {
+                if (h == null) continue;
+                bool isBad = h is Hediff_Injury || h is Hediff_MissingPart || (h.def != null && (h.def.isBad || h.def.makesSickThought || h.def.lethalSeverity > 0f));
+                if (isBad)
+                {
+                    pawn.health.RemoveHediff(h);
+                    removed++;
+                }
+            }
+            pawn.health.hediffSet.DirtyCache();
+            if (pawn.health.capacities != null)
+            {
+                pawn.health.capacities.Notify_CapacityLevelsDirty();
+            }
+            return removed;
+        }
+
+        private static int ClearColonyDeathMemories(Map map)
+        {
+            string[] deathThoughtDefs =
+            {
+                "BondedAnimalDied", "ColonistDied", "KnowColonistDied",
+                "MySonDied", "MyDaughterDied", "MyLoverDied", "MySpouseDied",
+                "MyHusbandDied", "MyWifeDied", "PawnWithGoodOpinionDied"
+            };
+            List<ThoughtDef> defs = deathThoughtDefs
+                .Select(n => DefDatabase<ThoughtDef>.GetNamedSilentFail(n))
+                .Where(d => d != null)
+                .ToList();
+            int count = 0;
+            if (map == null || map.mapPawns == null) return 0;
+            foreach (Pawn c in map.mapPawns.FreeColonistsSpawned)
+            {
+                MemoryThoughtHandler mem = c.needs == null || c.needs.mood == null || c.needs.mood.thoughts == null ? null : c.needs.mood.thoughts.memories;
+                if (mem == null) continue;
+                foreach (ThoughtDef td in defs)
+                {
+                    int before = mem.Memories.Count;
+                    mem.RemoveMemoriesOfDef(td);
+                    count += Math.Max(0, before - mem.Memories.Count);
+                }
+            }
+            return count;
+        }
+
+        private static bool MatchesPawnQuery(Pawn p, string query)
+        {
+            if (p == null) return false;
+            return string.Equals(p.ThingID, query, StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(p.GetUniqueLoadID(), query, StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(p.LabelShort, query, StringComparison.OrdinalIgnoreCase) ||
+                   (p.Name != null && string.Equals(p.Name.ToStringFull, query, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static IntVec3 ResolveSpawnSpot(Map map, int? x, int? z, IntVec3? fallback)
+        {
+            IntVec3 root;
+            if (x.HasValue && z.HasValue)
+            {
+                root = new IntVec3(x.Value, 0, z.Value);
+                if (!root.InBounds(map))
+                {
+                    throw new CommandException(400, "Spawn coordinates (" + x.Value + "," + z.Value + ") are outside the map.");
+                }
+            }
+            else if (fallback.HasValue && fallback.Value.InBounds(map))
+            {
+                root = fallback.Value;
+            }
+            else
+            {
+                Pawn first = map.mapPawns.FreeColonistsSpawned.FirstOrDefault();
+                root = first != null ? first.Position : map.Center;
+            }
+            if (root.Standable(map)) return root;
+            IntVec3 found;
+            if (CellFinder.TryFindRandomCellNear(root, map, 8, c => c.InBounds(map) && c.Standable(map) && !c.Fogged(map), out found))
+            {
+                return found;
+            }
+            return root;
+        }
+
+        private static Faction ResolveSpawnFaction(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name) || string.Equals(name.Trim(), "player", StringComparison.OrdinalIgnoreCase))
+            {
+                return Faction.OfPlayer;
+            }
+            string q = name.Trim();
+            if (string.Equals(q, "none", StringComparison.OrdinalIgnoreCase) || string.Equals(q, "wild", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+            if (Find.FactionManager != null)
+            {
+                Faction f = Find.FactionManager.AllFactionsListForReading.FirstOrDefault(cand =>
+                    string.Equals(cand.Name, q, StringComparison.OrdinalIgnoreCase) ||
+                    (cand.def != null && string.Equals(cand.def.defName, q, StringComparison.OrdinalIgnoreCase)));
+                if (f != null) return f;
+            }
+            throw new CommandException(404, "Faction not found: " + name + " (use 'player', 'none', or an existing faction name/defName).");
         }
 
         [DataContract]
@@ -252,6 +582,33 @@ namespace RiMCP.Command
             [DataMember(Name = "removeRelations")] public RelationSpecBody[] RemoveRelations { get; set; }
             [DataMember(Name = "needs")] public NeedSpecBody[] Needs { get; set; }
             [DataMember(Name = "removeMemories")] public string[] RemoveMemories { get; set; }
+            [DataMember(Name = "healAll")] public bool? HealAll { get; set; }
+            [DataMember(Name = "clearMentalState")] public bool? ClearMentalState { get; set; }
+        }
+
+        [DataContract]
+        private sealed class ResurrectPawnBody
+        {
+            [DataMember(Name = "mapId")] public string MapId { get; set; }
+            [DataMember(Name = "pawnId")] public string PawnId { get; set; }
+            [DataMember(Name = "x")] public int? X { get; set; }
+            [DataMember(Name = "z")] public int? Z { get; set; }
+            [DataMember(Name = "healAll")] public bool? HealAll { get; set; }
+            [DataMember(Name = "clearDeathMemories")] public bool? ClearDeathMemories { get; set; }
+        }
+
+        [DataContract]
+        private sealed class SpawnPawnBody
+        {
+            [DataMember(Name = "mapId")] public string MapId { get; set; }
+            [DataMember(Name = "pawnKindDefName")] public string PawnKindDefName { get; set; }
+            [DataMember(Name = "x")] public int? X { get; set; }
+            [DataMember(Name = "z")] public int? Z { get; set; }
+            [DataMember(Name = "faction")] public string Faction { get; set; }
+            [DataMember(Name = "name")] public string Name { get; set; }
+            [DataMember(Name = "gender")] public string Gender { get; set; }
+            [DataMember(Name = "ageYears")] public float? AgeYears { get; set; }
+            [DataMember(Name = "bondToPawnId")] public string BondToPawnId { get; set; }
         }
     }
 }

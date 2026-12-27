@@ -217,7 +217,7 @@ namespace RiMCP.Shared
                 Put(ToolGroups.GameSettings, "set-game-settings", "set_game_settings", "Change global options or the colony's storyteller or difficulty preset; only the fields given change. Changing only the storyteller keeps a custom difficulty.", "/v1/settings", GameSettingsInput(), IdempotentMutation(), Body("storytellerDefName", "difficultyDefName", "runInBackground", "pauseOnLoad", "automaticPauseMode", "autosaveIntervalDays", "volumeMaster", "volumeMusic")),
                 Get(ToolGroups.Observe, "colony-status", "get_colony_status", "Colony dashboard: top risks with drill-down hints, and food: stored meals and raw nutrition, daily use, days left, and the daily trend over up to three days. Only stored food counts.", "/v1/colony-status", Input(MapId())),
                 Get(ToolGroups.Observe, "pawns", "list_pawns", "Pawns by filter. include=[\"assignments\"] adds Assign-tab settings, and include=[\"assignmentOptions\"] the valid choices for them.", "/v1/pawns", Input(MapId(), Detail(), Include(PawnSections.Concat(new[] { "assignmentOptions" }).ToArray()), Limit(), Cursor(), IdsOnly(), Prop("filter", PawnFilter())), "filter"),
-                Get(ToolGroups.Observe, "pawn", "get_pawn", "One pawn by ThingID or load id: needs, mood, health, skills and traits; include adds thoughts, work, assignments, training, gear, or relations, and detail=full adds them all.", "/v1/pawns/{id}", Required(Prop("id", Str("Pawn ThingID or load id.")), MapId(), Detail(), Include(PawnSections))),
+                Get(ToolGroups.Observe, "pawn", "get_pawn", "One pawn by ThingID or load id: needs, mood, health, skills and traits; include adds thoughts, work, assignments, training, gear, relations, abilities, or guest, and detail=full adds them all.", "/v1/pawns/{id}", Required(Prop("id", Str("Pawn ThingID or load id.")), MapId(), Detail(), Include(PawnSections))),
                 Get(ToolGroups.Observe, "resources", "list_resources", "Map resources grouped by def, with food, medicine, stack, forbidden, roof, and rot details. Fogged items are hidden.", "/v1/resources", Input(MapId(), Detail(), Limit(), Cursor(), IdsOnly())),
                 Get(ToolGroups.Observe, "things", "find_things", "Find haulable items (resources, food, medicine, weapons, apparel, chunks, corpses, minified buildings) with id, position, count, forbidden, and storage. Filter by def, category, excludeCategory, label, forbidden, inStorage, or distance from x and z, which sorts by distance. Unexplored areas are not searched.", "/v1/things", Input(MapId(), Detail(), Limit(), Cursor(), IdsOnly(),Prop("def", Str("Exact ThingDef defName, such as Steel or MealSimple.")), Prop("category", Str("ThingCategoryDef defName, such as Foods, Medicine, Weapons, or ResourcesRaw.")), Prop("excludeCategory", J(F("type", "array"), F("items", J(F("type", "string"))), F("description", "ThingCategoryDef defNames to leave out, subcategories included."))), Prop("query", Str("Text to find in the item label or defName.")), Prop("forbidden", Bool("Only forbidden (true) or only allowed (false) items.")), Prop("inStorage", Bool("Only items in storage that accepts them (true), or only items outside it (false).")), Prop("x", Int("Search centre x.", 0, 1000)), Prop("z", Int("Search centre z.", 0, 1000)), Prop("radius", Int("Search radius in cells around x and z.", 1, 500))), "def", "category", "excludeCategory", "query", "forbidden", "inStorage", "x", "z", "radius"),
                 Get(ToolGroups.Observe, "map-view", "get_map_view", "A character map of an area, one character per cell: rows[0] is the north edge (z = origin.z + height - 1), each row running west to east from origin.x. Each cell shows its top feature: pawn, building or blueprint, tree, item, zone, water, or fertility. Capital letters are colonists, named in the legend, which lists only symbols shown; unexplored cells are blank. Defaults to 32x32 around the colonists, at most 40x40. layers adds roof or designation grids.", "/v1/map/view", InputWithOptionalMap(true, new string[0], Prop("x", Int("West edge of the view.", 0, 1000)), Prop("z", Int("South edge of the view.", 0, 1000)), Prop("width", Int("Columns, 1 to 40. Defaults to 32.", 1, 40)), Prop("height", Int("Rows, 1 to 40. Defaults to 32.", 1, 40)), Prop("layers", J(F("type", "array"), F("items", EnumString("Extra layer.", "roof", "designations")), F("description", "Extra grids to include.")))), "x", "z", "width", "height", "layers"),
@@ -305,7 +305,31 @@ namespace RiMCP.Shared
                 Post(ToolGroups.Administration, "bed-settings", "set_bed_settings", "Directly configure a bed's owner type (colonists, prisoners, slaves) and/or medical status in one locale-independent call.", "/v1/beds/{buildingId}/settings", BedSettingsInput(), IdempotentMutation(), Body("mapId", "forOwnerType", "medical")),
                 Get(ToolGroups.Observe, "plans-list", "list_plans", "List all native colored planning layers on the map (PlanManager) and available plan ColorDefs.", "/v1/plans", Input(MapId())),
                 Post(ToolGroups.Orders, "plan-set", "set_plan", "Create, add/remove cells on, rename, hide/show, or delete a native RimWorld colored plan without distracting builders.", "/v1/plans", SetPlanInput(), Mutation(false, false), Body("mapId", "planId", "label", "color", "hidden", "delete", "add", "remove")),
-                Post(ToolGroups.GameSetup, "pawn-edit", "edit_pawn", "Live in-memory customization of a pawn (Full control / GameSetup): rename, set biological age, add/remove traits, set skills/passions, add/remove direct relations, set needs, or clear mood memories.", "/v1/pawns/{pawnId}/edit", EditPawnInput(), Mutation(false, true), Body("mapId", "firstName", "nickName", "lastName", "singleName", "ageYears", "addTraits", "removeTraits", "skills", "addRelations", "removeRelations", "needs", "removeMemories")),
+                Post(ToolGroups.GameSetup, "pawn-edit", "edit_pawn", "Live in-memory customization of a pawn (requires Editor / Dev tools setting): rename, set biological age, add/remove traits, set skills/passions, add/remove direct relations, set needs, clear mood memories, healAll, or clearMentalState.", "/v1/pawns/{pawnId}/edit", EditPawnInput(), Mutation(false, true), Body("mapId", "firstName", "nickName", "lastName", "singleName", "ageYears", "addTraits", "removeTraits", "skills", "addRelations", "removeRelations", "needs", "removeMemories", "healAll", "clearMentalState")),
+                Post(ToolGroups.GameSetup, "pawn-resurrect", "resurrect_pawn", "Resurrect a dead pawn from a map corpse or WorldPawns (even if the corpse was destroyed/eaten), optionally healing all injuries and clearing colonist death memories (requires Editor / Dev tools setting).", "/v1/pawns/resurrect", ResurrectPawnInput(), Mutation(false, true), Body("mapId", "pawnId", "x", "z", "healAll", "clearDeathMemories")),
+                Post(ToolGroups.GameSetup, "pawn-spawn", "spawn_pawn", "Spawn a pawn or colony pet of a PawnKindDef at (x, z) with optional faction, name, gender, ageYears, and bondToPawnId (requires Editor / Dev tools setting).", "/v1/pawns/spawn", SpawnPawnInput(), Mutation(false, false), Body("mapId", "pawnKindDefName", "x", "z", "faction", "name", "gender", "ageYears", "bondToPawnId")),
+                Post(ToolGroups.Orders, "floor-place", "place_floor", "Place floor or bridge blueprints (TerrainDef, such as StrawMatting, WoodPlankFloor, TileMarble, SterileTile, or Bridge) over cell rectangles with per-cell validation and material deficit reporting.", "/v1/floors/place", PlaceFloorInput(), IdempotentMutation(), Body("mapId", "terrainDefName", "stuff", "rects")),
+                Post(ToolGroups.Orders, "floor-remove", "remove_floor", "Designate removable floor tiles over cell rectangles for removal (Designator_RemoveFloor).", "/v1/floors/remove", FloorCellsInput(), IdempotentMutation(), Body("mapId", "rects")),
+                Post(ToolGroups.Orders, "surface-smooth", "smooth_surface", "Designate rough natural stone floors and walls over cell rectangles for smoothing (Designator_SmoothSurface).", "/v1/surfaces/smooth", FloorCellsInput(), IdempotentMutation(), Body("mapId", "rects")),
+                Put(ToolGroups.Orders, "roof-area-set", "set_roof_area", "Paint rectangles into or out of the Build Roof (buildRoof) or Remove Roof (noRoof) area, applying mutual exclusion and overhead-mountain checks.", "/v1/areas/roof", SetRoofAreaInput(), IdempotentMutation(), Body("mapId", "kind", "add", "remove")),
+                Post(ToolGroups.Administration, "prisoner-mode-set", "set_prisoner_mode", "Configure a colony prisoner or slave's exclusive interaction mode (Recruit, Convert, ReduceResistance, Enslave, Release, Execution, MaintainOnly), non-exclusive modes (HemogenFarm, Bloodfeed), slave interaction mode, conversion ideoligion, or getsFood toggle.", "/v1/pawns/{pawnId}/prisoner-mode", SetPrisonerModeInput(), IdempotentMutation(), Body("mapId", "interactionMode", "exclusiveInteractionMode", "nonExclusiveInteractions", "slaveInteractionMode", "getsFood", "conversionIdeoId", "release")),
+                Post(ToolGroups.Orders, "building-uninstall", "uninstall_building", "Mark one or more minifiable buildings for uninstallation (Designator_Uninstall) so they can be relocated without losing materials or quality.", "/v1/buildings/uninstall", UninstallBuildingInput(), IdempotentMutation(), Body("mapId", "buildingIds")),
+                Post(ToolGroups.Orders, "building-install", "install_building", "Place an install or reinstall blueprint for a minified item or minifiable building at (x, z) with optional rotation.", "/v1/buildings/install", InstallBuildingInput(), IdempotentMutation(), Body("mapId", "minifiedThingId", "x", "z", "rotation")),
+                Put(ToolGroups.Administration, "bill-filter-set", "set_bill_filter", "Edit a production bill's ingredient filter (allow/disallow ThingDef, ThingCategoryDef, SpecialThingFilterDef, allowAll/disallowAll, qualityMin/qualityMax, hpMin/hpMax).", "/v1/bills/{id}/filter", SetBillFilterInput(), IdempotentMutation(), Body("mapId", "allowAll", "disallowAll", "allow", "disallow", "hpMin", "hpMax", "qualityMin", "qualityMax")),
+                Get(ToolGroups.Observe, "medical-bills-list", "list_medical_bills", "List a pawn's active medical/surgery bills, medical care, selfTend flag, and currently available medical recipes with valid body parts.", "/v1/pawns/{pawnId}/medical-bills", Required(Prop("pawnId", Str("Pawn ThingID or load id.")), MapId())),
+                Post(ToolGroups.Administration, "medical-bill-add", "add_medical_bill", "Queue a medical operation or surgery bill (install bionic/prosthetic, extract hemogen, administer drug, anesthetize, euthanize) on a pawn.", "/v1/pawns/{pawnId}/medical-bills", AddMedicalBillInput(), AdditiveMutation(), Body("mapId", "recipeDefName", "bodyPart", "bodyPartIndex")),
+                Post(ToolGroups.Administration, "medical-bill-cancel", "cancel_medical_bill", "Cancel and remove a queued medical bill from a pawn by billId.", "/v1/pawns/{pawnId}/medical-bills/cancel", CancelMedicalBillInput(), IdempotentDestructiveMutation(), Body("mapId", "billId")),
+                Put(ToolGroups.Administration, "medical-settings-set", "set_medical_settings", "Set a pawn's medicalCare level and/or selfTend toggle in one call.", "/v1/pawns/{pawnId}/medical-settings", SetMedicalSettingsInput(), IdempotentMutation(), Body("mapId", "medicalCare", "selfTend")),
+                Get(ToolGroups.Observe, "policies-list", "list_policies", "List apparel, food, drug, and/or reading policies with their filter summaries, HP/quality ranges, and drug schedules.", "/v1/policies", Input(Prop("kind", EnumString("Policy kind to list. Defaults to all.", "all", "apparel", "food", "drug", "reading"))), "kind"),
+                Post(ToolGroups.Administration, "policy-edit", "edit_policy", "Create, rename, setDefault, delete, or edit an apparel, food, drug, or reading policy (including allow/disallow defs/categories/special filters, HP/quality ranges, and drug schedule entries).", "/v1/policies/edit", EditPolicyInput(), Mutation(false, true), Body("mapId", "kind", "policyId", "create", "delete", "label", "setDefault", "allowAll", "disallowAll", "allow", "disallow", "hpMin", "hpMax", "qualityMin", "qualityMax", "drugEntries")),
+                Get(ToolGroups.Observe, "room-get", "get_room", "Inspect one room by (x, z) or roomId: role, impressiveness, beauty, cleanliness, space, food poison/research/surgery factors, openRoofCount, temperature, beds/tents, and temperature-control buildings.", "/v1/room", InputWithOptionalMap(true, new string[0], Prop("roomId", Int("Room ID.", 0, 1000000)), Prop("x", Int("Cell x inside the room.", 0, 1000)), Prop("z", Int("Cell z inside the room.", 0, 1000))), "roomId", "x", "z"),
+                Post(ToolGroups.PawnControl, "ability-cast", "cast_ability", "Cast a pawn's Royalty psycast, Ideology role ability (WorkDrive, CombatCommand, Counsel), Biotech gene ability, or mod ability on self, a targetId, or (x, z).", "/v1/pawns/{pawnId}/abilities/cast", CastAbilityInput(), Mutation(false, false), Body("mapId", "abilityDefName", "targetId", "x", "z", "destinationX", "destinationZ")),
+                Put(ToolGroups.Administration, "pen-marker-set", "set_pen_marker", "Edit an animal pen marker building's allowed animal filter (allowAll, disallowAll, allow, disallow).", "/v1/buildings/{buildingId}/pen-marker", SetPenMarkerInput(), IdempotentMutation(), Body("mapId", "allowAll", "disallowAll", "allow", "disallow")),
+                Get(ToolGroups.Observe, "auto-slaughter-get", "get_auto_slaughter", "Read colony auto-slaughter caps and current herd counts per species/sex/age.", "/v1/animals/auto-slaughter", Input(MapId())),
+                Put(ToolGroups.Administration, "auto-slaughter-set", "set_auto_slaughter", "Configure colony auto-slaughter limits for an animal species (-1 means unlimited).", "/v1/animals/auto-slaughter", SetAutoSlaughterInput(), IdempotentMutation(), Body("mapId", "animalDefName", "maxTotal", "maxMales", "maxMalesYoung", "maxFemales", "maxFemalesYoung", "allowSlaughterPregnant", "allowSlaughterBonded")),
+                Get(ToolGroups.Observe, "world-settlements-list", "list_world_settlements", "List world settlements (with faction, goodwill, tradeable flag, and tile distance), active player caravans, and Odyssey Gravship status.", "/v1/world/settlements", Input(Limit(), Prop("onlyTradeable", Bool("Only list non-hostile visitable trade settlements.")), Prop("maxDistanceTiles", Int("Maximum approximate distance in tiles.", 1, 500))), "onlyTradeable", "maxDistanceTiles"),
+                Post(ToolGroups.Orders, "caravan-form", "form_caravan", "Start forming a caravan on the current map with selected pawnIds, optional itemIds, and destinationTile.", "/v1/caravans/form", FormCaravanInput(), Mutation(false, false), Body("mapId", "pawnIds", "destinationTile", "itemIds")),
+                Post(ToolGroups.Orders, "caravan-order", "order_caravan", "Order a player caravan on the world map to move, trade, visit, enter a settlement/site, stop, or inspect Odyssey Gravships (action=inspectGravship).", "/v1/caravans/order", OrderCaravanInput(), Mutation(false, false), Body("mapId", "caravanId", "action", "destinationTile", "settlementId")),
                 RouteOnly("tools", "GET", "/v1/tools"),
                 RouteOnly("access", "GET", "/v1/access"),
                 RouteOnly("agent-log", "GET", "/v1/agent-log")
@@ -1057,7 +1081,7 @@ namespace RiMCP.Shared
         // A property, so the tool list built in a field initializer above never finds it unset.
         private static string[] PawnSections
         {
-            get { return new[] { "needs", "thoughts", "health", "skills", "work", "assignments", "training", "gear", "relations" }; }
+            get { return new[] { "needs", "thoughts", "health", "skills", "work", "assignments", "training", "gear", "relations", "abilities", "guest" }; }
         }
 
         // Only the four list tools that can answer with ids alone take idsOnly.
@@ -1259,7 +1283,236 @@ namespace RiMCP.Shared
                     F("required", A("defName", "level")),
                     F("additionalProperties", false))));
             props["removeMemories"] = StrArray("ThoughtDef defNames of mood memories to remove.");
+            props["healAll"] = Bool("Remove all injuries, diseases, and missing body parts.");
+            props["clearMentalState"] = Bool("Clear any active mental break / mental state.");
             return ObjectSchema(props, "pawnId");
+        }
+
+        private static Dictionary<string, object> ResurrectPawnInput()
+        {
+            Dictionary<string, object> props = MapProperty();
+            props["pawnId"] = Str("Dead pawn ThingID, load id, or name (searches map corpses and WorldPawns).");
+            props["x"] = Int("Optional spawn cell x (used when corpse was destroyed/eaten or to relocate).", 0, 1000);
+            props["z"] = Int("Optional spawn cell z.", 0, 1000);
+            props["healAll"] = Bool("Heal all injuries and missing parts after resurrection. Defaults to true.");
+            props["clearDeathMemories"] = Bool("Clear colonist death/bonded-animal-died memories. Defaults to true.");
+            return ObjectSchema(props, "pawnId");
+        }
+
+        private static Dictionary<string, object> SpawnPawnInput()
+        {
+            Dictionary<string, object> props = MapProperty();
+            props["pawnKindDefName"] = Str("PawnKindDef defName, e.g. Cat, Husky, Colonist.");
+            props["x"] = Int("Spawn cell x.", 0, 1000);
+            props["z"] = Int("Spawn cell z.", 0, 1000);
+            props["faction"] = Str("Faction: 'player' (default), 'none'/'wild', or an existing faction name/defName.");
+            props["name"] = Str("Optional single or full name.");
+            props["gender"] = EnumString("Optional gender.", "Male", "Female", "None");
+            props["ageYears"] = J(F("type", "number"), F("minimum", 0), F("maximum", 1000), F("description", "Optional biological age in years."));
+            props["bondToPawnId"] = Str("Optional colonist ThingID to bond the spawned pet/pawn with.");
+            return ObjectSchema(props, "pawnKindDefName", "x", "z");
+        }
+
+        private static Dictionary<string, object> PlaceFloorInput()
+        {
+            Dictionary<string, object> props = MapProperty();
+            props["terrainDefName"] = Str("Buildable TerrainDef defName, e.g. StrawMatting, WoodPlankFloor, TileMarble, SterileTile, Bridge.");
+            props["stuff"] = Str("Optional stuff ThingDef defName if the terrain is MadeFromStuff.");
+            props["rects"] = CellRects("Rectangles of cells to lay floor blueprints on.");
+            return ObjectSchema(props, "terrainDefName", "rects");
+        }
+
+        private static Dictionary<string, object> FloorCellsInput()
+        {
+            Dictionary<string, object> props = MapProperty();
+            props["rects"] = CellRects("Rectangles of cells to designate.");
+            return ObjectSchema(props, "rects");
+        }
+
+        private static Dictionary<string, object> SetRoofAreaInput()
+        {
+            Dictionary<string, object> props = MapProperty();
+            props["kind"] = EnumString("Roof area kind.", "buildRoof", "noRoof");
+            props["add"] = CellRects("Cells to add to this roof area.");
+            props["remove"] = CellRects("Cells to remove from this roof area.");
+            return ObjectSchema(props, "kind");
+        }
+
+        private static Dictionary<string, object> SetPrisonerModeInput()
+        {
+            Dictionary<string, object> props = MapProperty();
+            props["pawnId"] = Str("Prisoner or slave ThingID or load id.");
+            props["interactionMode"] = Str("Interaction mode defName or alias (Recruit, Convert, ReduceResistance, Enslave, Release, Execution, MaintainOnly, or HemogenFarm).");
+            props["exclusiveInteractionMode"] = Str("Explicit exclusive PrisonerInteractionModeDef defName or alias.");
+            props["nonExclusiveInteractions"] = J(
+                F("type", "array"),
+                F("maxItems", 10),
+                F("description", "Non-exclusive prisoner interaction toggles (e.g. HemogenFarm, Bloodfeed)."),
+                F("items", J(
+                    F("type", "object"),
+                    F("properties", J(
+                        F("defName", Str("Non-exclusive PrisonerInteractionModeDef defName.")),
+                        F("enabled", Bool("Whether enabled.")))),
+                    F("required", A("defName", "enabled")),
+                    F("additionalProperties", false))));
+            props["slaveInteractionMode"] = Str("SlaveInteractionModeDef defName (NoInteraction, Suppress, Emancipate, Execute).");
+            props["getsFood"] = Bool("Whether the prisoner receives food (toggles Nothing vs default food policy).");
+            props["conversionIdeoId"] = Str("Target Ideoligion id or name for Convert mode.");
+            props["release"] = Bool("Shortcut to set Release (prisoners) or Emancipate (slaves).");
+            return ObjectSchema(props, "pawnId");
+        }
+
+        private static Dictionary<string, object> UninstallBuildingInput()
+        {
+            Dictionary<string, object> props = MapProperty();
+            props["buildingIds"] = StrArray("Building ThingIDs to mark for uninstallation.");
+            return ObjectSchema(props, "buildingIds");
+        }
+
+        private static Dictionary<string, object> InstallBuildingInput()
+        {
+            Dictionary<string, object> props = MapProperty();
+            props["minifiedThingId"] = Str("MinifiedThing ThingID (or inner building ThingID / spawned minifiable building ThingID for reinstall).");
+            props["x"] = Int("Target cell x.", 0, 1000);
+            props["z"] = Int("Target cell z.", 0, 1000);
+            props["rotation"] = EnumString("Optional facing.", "north", "east", "south", "west");
+            return ObjectSchema(props, "minifiedThingId", "x", "z");
+        }
+
+        private static Dictionary<string, object> SetBillFilterInput()
+        {
+            Dictionary<string, object> props = MapProperty();
+            props["id"] = Str("Bill unique load id from list_production or get_workshop.");
+            props["allowAll"] = Bool("Allow all ingredients allowed by the recipe.");
+            props["disallowAll"] = Bool("Disallow all ingredients before applying allow entries.");
+            props["allow"] = StrArray("ThingDef, ThingCategoryDef, or SpecialThingFilterDef names to allow.");
+            props["disallow"] = StrArray("ThingDef, ThingCategoryDef, or SpecialThingFilterDef names to disallow.");
+            props["hpMin"] = J(F("type", "number"), F("minimum", 0), F("maximum", 1), F("description", "Minimum hit points fraction (0.0 to 1.0)."));
+            props["hpMax"] = J(F("type", "number"), F("minimum", 0), F("maximum", 1), F("description", "Maximum hit points fraction (0.0 to 1.0)."));
+            props["qualityMin"] = EnumString("Minimum allowed quality.", "Awful", "Poor", "Normal", "Good", "Excellent", "Masterwork", "Legendary");
+            props["qualityMax"] = EnumString("Maximum allowed quality.", "Awful", "Poor", "Normal", "Good", "Excellent", "Masterwork", "Legendary");
+            return ObjectSchema(props, "id");
+        }
+
+        private static Dictionary<string, object> AddMedicalBillInput()
+        {
+            Dictionary<string, object> props = MapProperty();
+            props["pawnId"] = Str("Target pawn ThingID or load id.");
+            props["recipeDefName"] = Str("Medical RecipeDef defName from list_medical_bills.");
+            props["bodyPart"] = Str("Optional target body part label or defName (when recipe targets a body part).");
+            props["bodyPartIndex"] = Int("Optional index into list_medical_bills.availableRecipes[].parts.", 0, 100);
+            return ObjectSchema(props, "pawnId", "recipeDefName");
+        }
+
+        private static Dictionary<string, object> CancelMedicalBillInput()
+        {
+            Dictionary<string, object> props = MapProperty();
+            props["pawnId"] = Str("Target pawn ThingID or load id.");
+            props["billId"] = Str("Medical bill unique load id from list_medical_bills.");
+            return ObjectSchema(props, "pawnId", "billId");
+        }
+
+        private static Dictionary<string, object> SetMedicalSettingsInput()
+        {
+            Dictionary<string, object> props = MapProperty();
+            props["pawnId"] = Str("Target pawn ThingID or load id.");
+            props["medicalCare"] = EnumString("Medical care category.", "NoCare", "NoMeds", "HerbalOrWorse", "NormalOrWorse", "Best");
+            props["selfTend"] = Bool("Enable or disable self-tending (colonists capable of Doctor work).");
+            return ObjectSchema(props, "pawnId");
+        }
+
+        private static Dictionary<string, object> EditPolicyInput()
+        {
+            Dictionary<string, object> props = MapProperty();
+            props["kind"] = EnumString("Policy kind.", "apparel", "food", "drug", "reading");
+            props["policyId"] = Str("Existing policy id, numericId, or label (omit with create=true to create).");
+            props["create"] = Bool("Create a new policy of this kind.");
+            props["delete"] = Bool("Delete the policy (refused if in use).");
+            props["label"] = Str("Name for a new or renamed policy.");
+            props["setDefault"] = Bool("Make this policy the default for its kind.");
+            props["allowAll"] = Bool("For apparel/food/reading: allow everything before allow/disallow.");
+            props["disallowAll"] = Bool("For apparel/food/reading: disallow everything before allow/disallow.");
+            props["allow"] = StrArray("For apparel/food/reading: ThingDef, ThingCategoryDef, or SpecialThingFilterDef names to allow.");
+            props["disallow"] = StrArray("For apparel/food/reading: ThingDef, ThingCategoryDef, or SpecialThingFilterDef names to disallow.");
+            props["hpMin"] = J(F("type", "number"), F("minimum", 0), F("maximum", 1), F("description", "Minimum hit points fraction (e.g. 0.51 to auto-drop tattered apparel)."));
+            props["hpMax"] = J(F("type", "number"), F("minimum", 0), F("maximum", 1), F("description", "Maximum hit points fraction."));
+            props["qualityMin"] = EnumString("Minimum quality.", "Awful", "Poor", "Normal", "Good", "Excellent", "Masterwork", "Legendary");
+            props["qualityMax"] = EnumString("Maximum quality.", "Awful", "Poor", "Normal", "Good", "Excellent", "Masterwork", "Legendary");
+            props["drugEntries"] = J(
+                F("type", "array"),
+                F("maxItems", 40),
+                F("description", "For kind=drug: per-drug schedule/policy rules."),
+                F("items", J(
+                    F("type", "object"),
+                    F("properties", J(
+                        F("drugDefName", Str("Drug ThingDef defName, e.g. PsychiteTea, SmokeleafJoint, Beer, Penoxycyline.")),
+                        F("allowedForAddiction", Bool("Allow to satisfy addiction.")),
+                        F("allowedForJoy", Bool("Allow for recreation.")),
+                        F("allowScheduled", Bool("Enable scheduled use.")),
+                        F("daysFrequency", J(F("type", "number"), F("minimum", 0.1), F("maximum", 25), F("description", "Days between scheduled doses."))),
+                        F("onlyIfMoodBelow", J(F("type", "number"), F("minimum", 0), F("maximum", 1), F("description", "Only take if mood below this fraction (1.0 = always)."))),
+                        F("onlyIfJoyBelow", J(F("type", "number"), F("minimum", 0), F("maximum", 1), F("description", "Only take if recreation below this fraction (1.0 = always)."))),
+                        F("takeToInventory", Int("Units to carry in inventory (0..25).", 0, 25)))),
+                    F("required", A("drugDefName")),
+                    F("additionalProperties", false))));
+            return ObjectSchema(props, "kind");
+        }
+
+        private static Dictionary<string, object> CastAbilityInput()
+        {
+            Dictionary<string, object> props = MapProperty();
+            props["pawnId"] = Str("Caster pawn ThingID or load id.");
+            props["abilityDefName"] = Str("AbilityDef defName (from get_pawn include=[\"abilities\"]), e.g. WorkDrive, CombatCommand, Counsel, Burden.");
+            props["targetId"] = Str("Optional target pawn/building/thing ThingID.");
+            props["x"] = Int("Optional target cell x.", 0, 1000);
+            props["z"] = Int("Optional target cell z.", 0, 1000);
+            props["destinationX"] = Int("Optional second-step destination cell x (e.g. Skip).", 0, 1000);
+            props["destinationZ"] = Int("Optional second-step destination cell z.", 0, 1000);
+            return ObjectSchema(props, "pawnId", "abilityDefName");
+        }
+
+        private static Dictionary<string, object> SetPenMarkerInput()
+        {
+            Dictionary<string, object> props = MapProperty();
+            props["buildingId"] = Str("Animal pen marker building ThingID or load id.");
+            props["allowAll"] = Bool("Allow all pen animals.");
+            props["disallowAll"] = Bool("Disallow all pen animals before applying allow entries.");
+            props["allow"] = StrArray("Animal ThingDef or SpecialThingFilterDef names to allow.");
+            props["disallow"] = StrArray("Animal ThingDef or SpecialThingFilterDef names to disallow.");
+            return ObjectSchema(props, "buildingId");
+        }
+
+        private static Dictionary<string, object> SetAutoSlaughterInput()
+        {
+            Dictionary<string, object> props = MapProperty();
+            props["animalDefName"] = Str("Animal ThingDef defName, e.g. Muffalo, Chicken, Cow.");
+            props["maxTotal"] = Int("Max total animals (-1 for unlimited).", -1, 1000);
+            props["maxMales"] = Int("Max adult males (-1 for unlimited).", -1, 1000);
+            props["maxMalesYoung"] = Int("Max young males (-1 for unlimited).", -1, 1000);
+            props["maxFemales"] = Int("Max adult females (-1 for unlimited).", -1, 1000);
+            props["maxFemalesYoung"] = Int("Max young females (-1 for unlimited).", -1, 1000);
+            props["allowSlaughterPregnant"] = Bool("Allow slaughtering pregnant females.");
+            props["allowSlaughterBonded"] = Bool("Allow slaughtering bonded animals.");
+            return ObjectSchema(props, "animalDefName");
+        }
+
+        private static Dictionary<string, object> FormCaravanInput()
+        {
+            Dictionary<string, object> props = MapProperty();
+            props["pawnIds"] = StrArray("Pawn ThingIDs to send (must include at least one non-downed free colonist).");
+            props["destinationTile"] = Str("Destination world tile id (e.g. '105372' or '105372,0' from list_world_settlements).");
+            props["itemIds"] = StrArray("Optional item ThingIDs from the map to load onto the caravan.");
+            return ObjectSchema(props, "pawnIds", "destinationTile");
+        }
+
+        private static Dictionary<string, object> OrderCaravanInput()
+        {
+            Dictionary<string, object> props = MapProperty();
+            props["caravanId"] = Int("Player caravan WorldObject id from list_world_settlements (not required for inspectGravship).", 0, 10000000);
+            props["action"] = EnumString("Caravan order action.", "move", "trade", "visit", "enter", "stop", "inspectGravship");
+            props["destinationTile"] = Str("Target tile id for move/trade/visit/enter.");
+            props["settlementId"] = Int("Target settlement/mapParent WorldObject id for trade/visit/enter.", 0, 10000000);
+            return ObjectSchema(props, "action");
         }
 
         private static Dictionary<string, object> PagedInput()

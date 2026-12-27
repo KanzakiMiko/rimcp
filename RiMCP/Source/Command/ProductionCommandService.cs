@@ -60,6 +60,42 @@ namespace RiMCP.Command
                 Dto.Field("workshop", SummaryDto.ThingWithPosition(record.Workbench))));
         }
 
+        public static BridgeResponse SetBillFilter(BridgeRequest request, RouteMatch route)
+        {
+            string billId = route["id"];
+            SetBillFilterBody body = CommandUtil.ReadBody<SetBillFilterBody>(request);
+            CommandContext context = CommandUtil.ContextFor(body.MapId);
+            CommandUtil.RequireMap(context);
+
+            ProductionReadService.BillRecord record = FindBill(context.Map, billId);
+            string billName = BillName(record);
+            AgentLog.About("Change ingredient filter of " + billName, record.Workbench);
+
+            ThingFilter filter = record.Bill.ingredientFilter;
+            if (filter == null)
+            {
+                throw new CommandException(409, "Bill has no editable ingredient filter.");
+            }
+            ThingFilter limit = record.Bill.recipe == null ? null : record.Bill.recipe.fixedIngredientFilter;
+
+            List<object> entries = new List<object>();
+            bool changed = PolicyCommandService.ApplyThingFilterEdits(filter, limit, body, entries);
+
+            if (changed)
+            {
+                AgentLog.Done("Updated ingredient filter of " + billName, record.Workbench);
+            }
+            else
+            {
+                AgentLog.NoChange("Ingredient filter of " + billName + " was already as requested", record.Workbench);
+            }
+
+            return CommandEnvelope.Ok(context, changed, Dto.Obj(
+                Dto.Field("bill", ProductionReadService.SerializeBill(record, ReadDetail.Full)),
+                Dto.Field("entries", entries.Count > 0 ? entries.ToArray() : null),
+                Dto.Field("ingredientFilter", PolicyCommandService.SerializeThingFilter(filter))));
+        }
+
         public static BridgeResponse AddBillToWorkshop(BridgeRequest request, RouteMatch route)
         {
             string workshopId = route["workshopId"];
@@ -544,6 +580,20 @@ namespace RiMCP.Command
 
             [DataMember(Name = "requestId")]
             public string RequestId { get; set; }
+        }
+
+        [DataContract]
+        private sealed class SetBillFilterBody : PolicyCommandService.IFilterEditBody
+        {
+            [DataMember(Name = "mapId")] public string MapId { get; set; }
+            [DataMember(Name = "allowAll")] public bool? AllowAll { get; set; }
+            [DataMember(Name = "disallowAll")] public bool? DisallowAll { get; set; }
+            [DataMember(Name = "allow")] public string[] Allow { get; set; }
+            [DataMember(Name = "disallow")] public string[] Disallow { get; set; }
+            [DataMember(Name = "hpMin")] public float? HpMin { get; set; }
+            [DataMember(Name = "hpMax")] public float? HpMax { get; set; }
+            [DataMember(Name = "qualityMin")] public string QualityMin { get; set; }
+            [DataMember(Name = "qualityMax")] public string QualityMax { get; set; }
         }
 
         [DataContract]

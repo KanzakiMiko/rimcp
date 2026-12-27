@@ -181,6 +181,7 @@ namespace RiMCP.Read
                     Dto.Field("max", record.Bill.allowedSkillRange.max));
                 dto["products"] = SerializeRecipeProducts(record.Bill.recipe);
                 dto["ingredients"] = SerializeRecipeIngredients(record.Bill.recipe);
+                dto["ingredientFilter"] = RiMCP.Command.PolicyCommandService.SerializeThingFilter(record.Bill.ingredientFilter);
             }
             return dto;
         }

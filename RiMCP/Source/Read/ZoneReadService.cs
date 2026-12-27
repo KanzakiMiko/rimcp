@@ -82,8 +82,34 @@ namespace RiMCP.Read
             if (record.Zone is Zone_Stockpile)
             {
                 Zone_Stockpile stockpile = (Zone_Stockpile)record.Zone;
+                Map map = stockpile.Map;
+                int occupiedCells = 0;
+                int unroofedCells = 0;
+                int totalCells = stockpile.Cells == null ? 0 : stockpile.Cells.Count;
+                float? roomTempC = null;
+                if (map != null && stockpile.Cells != null)
+                {
+                    foreach (IntVec3 c in stockpile.Cells)
+                    {
+                        if (!c.InBounds(map)) continue;
+                        if (c.GetFirstItem(map) != null) occupiedCells++;
+                        if (!c.Roofed(map)) unroofedCells++;
+                        if (!roomTempC.HasValue)
+                        {
+                            float temp;
+                            if (GenTemperature.TryGetTemperatureForCell(c, map, out temp))
+                            {
+                                roomTempC = (float)System.Math.Round(temp, 1);
+                            }
+                        }
+                    }
+                }
                 dto["stockpile"] = Dto.Obj(
                     Dto.Field("priority", stockpile.settings == null ? null : stockpile.settings.Priority.ToString()),
+                    Dto.Field("occupiedCells", occupiedCells),
+                    Dto.Field("freeCells", System.Math.Max(0, totalCells - occupiedCells)),
+                    Dto.Field("unroofedCells", unroofedCells),
+                    Dto.Field("roomTemperatureC", roomTempC.HasValue ? (object)roomTempC.Value : null),
                     Dto.Field("accepts", StorageSummary.Accepts(stockpile)));
             }
             if (record.Zone is Zone_Growing)

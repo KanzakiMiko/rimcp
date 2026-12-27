@@ -513,6 +513,93 @@ namespace RiMCP.Command
             return string.Join(" ", hints.ToArray());
         }
 
+        public static BridgeResponse SetRoofArea(BridgeRequest request, RouteMatch route)
+        {
+            SetRoofAreaBody body = CommandUtil.ReadBody<SetRoofAreaBody>(request);
+            CommandContext context = CommandUtil.ContextFor(body.MapId);
+            CommandUtil.RequireMap(context);
+            Map map = context.Map;
+
+            if (string.IsNullOrWhiteSpace(body.Kind))
+            {
+                throw new CommandException(400, "Missing required field 'kind' (buildRoof or noRoof).");
+            }
+            string kind = body.Kind.Trim();
+            bool isBuild = string.Equals(kind, "buildRoof", StringComparison.OrdinalIgnoreCase);
+            bool isNoRoof = string.Equals(kind, "noRoof", StringComparison.OrdinalIgnoreCase);
+            if (!isBuild && !isNoRoof)
+            {
+                throw new CommandException(400, "Field 'kind' must be buildRoof or noRoof.");
+            }
+
+            int addOutside, removeOutside;
+            List<IntVec3> addCells = CommandCells.FromRects(body.Add, map, "add", out addOutside);
+            List<IntVec3> removeCells = CommandCells.FromRects(body.Remove, map, "remove", out removeOutside);
+            if (addCells.Count == 0 && removeCells.Count == 0)
+            {
+                throw new CommandException(400, "Give 'add' and/or 'remove' rectangles.");
+            }
+
+            Area_BuildRoof buildArea = map.areaManager.BuildRoof;
+            Area_NoRoof noRoofArea = map.areaManager.NoRoof;
+            Area targetArea = isBuild ? (Area)buildArea : noRoofArea;
+            Area oppositeArea = isBuild ? (Area)noRoofArea : buildArea;
+
+            AgentLog.About("Change " + (isBuild ? "Build Roof" : "Remove Roof") + " area", AgentLog.Cells(map, addCells.Count > 0 ? addCells : removeCells));
+
+            CellOutcomes added = new CellOutcomes { Outside = addOutside };
+            foreach (IntVec3 cell in addCells)
+            {
+                if (cell.Fogged(map))
+                {
+                    added.Reject(cell, "Cell is fogged/unexplored.");
+                    continue;
+                }
+                if (isNoRoof)
+                {
+                    RoofDef roof = cell.GetRoof(map);
+                    if (roof != null && roof.isThickRoof)
+                    {
+                        added.Reject(cell, "Cannot remove overhead mountain (thick roof).");
+                        continue;
+                    }
+                }
+                if (targetArea[cell])
+                {
+                    added.AlreadySatisfied++;
+                    continue;
+                }
+                if (oppositeArea != null && oppositeArea[cell])
+                {
+                    oppositeArea[cell] = false;
+                }
+                targetArea[cell] = true;
+                added.Applied++;
+            }
+
+            CellOutcomes removed = new CellOutcomes { Outside = removeOutside };
+            foreach (IntVec3 cell in removeCells)
+            {
+                if (!targetArea[cell])
+                {
+                    removed.AlreadySatisfied++;
+                    continue;
+                }
+                targetArea[cell] = false;
+                removed.Applied++;
+            }
+
+            bool changed = added.Applied > 0 || removed.Applied > 0;
+            ReportCells(isBuild ? "Build Roof area" : "Remove Roof area", "roof area", false, added, removed, 0, false, AgentLog.Cells(map, addCells.Count > 0 ? addCells : removeCells));
+
+            return CommandEnvelope.Ok(context, changed, Dto.Obj(
+                Dto.Field("kind", isBuild ? "buildRoof" : "noRoof"),
+                Dto.Field("buildRoofCells", buildArea == null ? 0 : buildArea.TrueCount),
+                Dto.Field("noRoofCells", noRoofArea == null ? 0 : noRoofArea.TrueCount),
+                Dto.Field("added", body.Add == null ? null : added.ToDto()),
+                Dto.Field("removed", body.Remove == null ? null : removed.ToDto())));
+        }
+
         // The Home area and allowed areas. Other areas, such as the roof areas, have rules of their
         // own that only their designators apply, so they are not editable here.
         public static BridgeResponse SetArea(BridgeRequest request, RouteMatch route)
@@ -794,6 +881,15 @@ namespace RiMCP.Command
                 Dto.Field("id", area is Area_Home ? "home" : PawnReadService.AllowedAreaId(area, map)),
                 Dto.Field("label", area.Label),
                 Dto.Field("cellCount", area.TrueCount));
+        }
+
+        [DataContract]
+        private sealed class SetRoofAreaBody
+        {
+            [DataMember(Name = "mapId")] public string MapId { get; set; }
+            [DataMember(Name = "kind")] public string Kind { get; set; }
+            [DataMember(Name = "add")] public CellRectBody[] Add { get; set; }
+            [DataMember(Name = "remove")] public CellRectBody[] Remove { get; set; }
         }
 
         [DataContract]

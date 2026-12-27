@@ -70,7 +70,7 @@ namespace RiMCP.Command
                         rituals.Add(Dto.Obj(
                             Dto.Field("id", r.GetUniqueLoadID()),
                             Dto.Field("defName", r.def == null ? null : r.def.defName),
-                            Dto.Field("label", r.Label),
+                            Dto.Field("label", r.Label.ToString()),
                             Dto.Field("isAnytime", r.isAnytime),
                             Dto.Field("repeatPenaltyActive", r.RepeatPenaltyActive),
                             Dto.Field("activeObligations", r.activeObligations == null ? 0 : r.activeObligations.Count),
@@ -251,7 +251,7 @@ namespace RiMCP.Command
                         if (assignedMap != null) assignedMap.TryGetValue(r.id, out pawns);
                         roleList.Add(Dto.Obj(
                             Dto.Field("id", r.id),
-                            Dto.Field("label", r.Label),
+                            Dto.Field("label", r.Label.ToString()),
                             Dto.Field("required", r.required),
                             Dto.Field("maxCount", r.maxCount),
                             Dto.Field("assigned", pawns == null ? new object[0] : pawns.Select(p => Dto.Obj(Dto.Field("id", p.ThingID), Dto.Field("label", p.LabelShort))).ToArray())));
@@ -266,13 +266,13 @@ namespace RiMCP.Command
                     roleChangeObj = Dto.Obj(
                         Dto.Field("id", roleChange.GetUniqueLoadID()),
                         Dto.Field("defName", roleChange.def == null ? null : roleChange.def.defName),
-                        Dto.Field("label", roleChange.Label));
+                        Dto.Field("label", roleChange.Label.ToString()));
                 }
             }
 
             return Dto.Obj(
                 Dto.Field("active", true),
-                Dto.Field("label", label ?? (ritual == null ? null : ritual.Label)),
+                Dto.Field("label", label ?? (ritual == null ? null : ritual.Label.ToString())),
                 Dto.Field("ritualId", ritual == null ? null : ritual.GetUniqueLoadID()),
                 Dto.Field("ritualDefName", ritual == null || ritual.def == null ? null : ritual.def.defName),
                 Dto.Field("roleChangeSelection", roleChangeObj),

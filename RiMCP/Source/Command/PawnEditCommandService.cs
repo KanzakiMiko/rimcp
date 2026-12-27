@@ -18,6 +18,10 @@ namespace RiMCP.Command
 
         public static BridgeResponse EditPawn(BridgeRequest request, RouteMatch route)
         {
+            if (!BridgeRuntime.EditorToolsAllowed)
+            {
+                throw new CommandException(403, "Live pawn editing is disabled. Enable 'Editor / Dev tools (live pawn editing)' in Mod Settings -> RimMCP -> Safety.");
+            }
             EditPawnBody body = CommandUtil.ReadBody<EditPawnBody>(request);
             CommandContext context = CommandUtil.ContextFor(body.MapId);
             CommandUtil.RequireCurrentMap(context);

@@ -37,6 +37,11 @@ namespace RiMCP.Bridge
             get { return settings == null || settings.AllowModActions; }
         }
 
+        public static bool EditorToolsAllowed
+        {
+            get { return settings != null && settings.AllowEditorTools; }
+        }
+
         public static bool IsRunning
         {
             get { return server != null && server.IsRunning; }

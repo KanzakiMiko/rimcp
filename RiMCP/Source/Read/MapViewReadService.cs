@@ -23,6 +23,8 @@ namespace RiMCP.Read
             { 'h', "hostile" },
             { 'a', "animal" },
             { 'p', "other pawn, such as a prisoner, visitor, or mechanoid" },
+            { 'G', "steam geyser" },
+            { 'O', "mineable ore vein" },
             { '^', "natural rock" },
             { '#', "wall or impassable building" },
             { '+', "door" },
@@ -200,9 +202,13 @@ namespace RiMCP.Read
             Building edifice = cell.GetEdifice(map);
             if (edifice != null)
             {
+                if (edifice.def == ThingDefOf.SteamGeyser)
+                {
+                    return 'G';
+                }
                 if (edifice.def.building != null && edifice.def.building.isNaturalRock)
                 {
-                    return '^';
+                    return edifice.def.building.isResourceRock ? 'O' : '^';
                 }
                 if (edifice is Frame)
                 {

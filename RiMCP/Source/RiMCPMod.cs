@@ -492,6 +492,11 @@ namespace RiMCP
             listing.Label("Off: agents use only the game's own options and buttons, each checked before it runs.");
             GUI.color = Color.white;
             listing.Gap();
+            listing.CheckboxLabeled("Editor / Dev tools (live pawn editing)", ref Settings.AllowEditorTools, "Allows agents to call edit_pawn to modify names, ages, traits, skills, relations, and needs live in memory. Off by default.");
+            GUI.color = Color.gray;
+            listing.Label("Off: live in-memory pawn editing is disabled even under Full control.");
+            GUI.color = Color.white;
+            listing.Gap();
             listing.CheckboxLabeled("RimMCP button in game", ref Settings.ShowQuickControl, "The button on the bottom bar that shows whether agents are on and working, and pauses them or changes the access level in a click.");
             GUI.color = Color.gray;
             listing.Label("Shows whether agents are on and working; click it to pause them or change the access level.");

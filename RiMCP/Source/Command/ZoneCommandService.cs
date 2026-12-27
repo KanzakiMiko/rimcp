@@ -452,7 +452,7 @@ namespace RiMCP.Command
         {
             if (!PlantUtility.CanSowOnGrower(crop, zone))
             {
-                return crop.LabelCap + " cannot be sown in a growing zone.";
+                return BuildModAwareCropRefusal(crop.LabelCap + " cannot be sown in a growing zone.", crop, zone, map);
             }
             if (Command_SetPlantToGrow.IsPlantAvailable(crop, map))
             {
@@ -464,7 +464,53 @@ namespace RiMCP.Command
                 .ToArray();
             return research.Length > 0
                 ? crop.LabelCap + " needs research first: " + string.Join(", ", research) + "."
-                : crop.LabelCap + " cannot be sown on this map.";
+                : BuildModAwareCropRefusal(crop.LabelCap + " cannot be sown on this map.", crop, zone, map);
+        }
+
+        private static string BuildModAwareCropRefusal(string baseReason, ThingDef crop, Zone_Growing zone, Map map)
+        {
+            List<string> hints = new List<string> { baseReason };
+
+            if (map != null && map.listerThings != null)
+            {
+                string expectedBundle = crop.defName + "_SeedBundle";
+                Thing bundle = map.listerThings.AllThings.FirstOrDefault(t =>
+                    t != null && t.Spawned && t.def != null &&
+                    (string.Equals(t.def.defName, expectedBundle, StringComparison.OrdinalIgnoreCase) ||
+                     (t.def.defName.IndexOf("SeedBundle", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                      t.def.defName.IndexOf(crop.defName, StringComparison.OrdinalIgnoreCase) >= 0)));
+                if (bundle != null)
+                {
+                    hints.Add("Mod hint: found unopened seed bundle '" + bundle.Label + "' (id=" + bundle.ThingID + " at " + bundle.Position.x + "," + bundle.Position.z + "); unpack it via choose_pawn_action to unlock this crop.");
+                }
+            }
+
+            if (zone != null && map != null)
+            {
+                try
+                {
+                    List<IPlantToGrowSettable> growers = new List<IPlantToGrowSettable> { zone };
+                    string[] available = PlantUtility.ValidPlantTypesForGrowers(growers)
+                        .Where(p => p != null && PlantUtility.CanSowOnGrower(p, zone) && Command_SetPlantToGrow.IsPlantAvailable(p, map))
+                        .Select(p => p.defName + " (" + p.label + ")")
+                        .Take(15)
+                        .ToArray();
+                    if (available.Length > 0)
+                    {
+                        hints.Add("Currently sowable here: " + string.Join(", ", available) + ".");
+                    }
+                    else
+                    {
+                        hints.Add("No crops are currently unlocked for sowing in this zone (check research or unopened seed bundles).");
+                    }
+                }
+                catch
+                {
+                    // Never break refusal reporting if a mod's grower hook throws.
+                }
+            }
+
+            return string.Join(" ", hints.ToArray());
         }
 
         // The Home area and allowed areas. Other areas, such as the roof areas, have rules of their

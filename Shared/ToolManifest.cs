@@ -295,6 +295,9 @@ namespace RiMCP.Shared
                 Post(ToolGroups.Decisions, "trade-items", "trade_items", "Stage buy/sell transfer counts in the active trade window (positive=buy from trader, negative=sell to trader), optionally reset first, and optionally execute=true to complete and close the trade.", "/v1/trade/items", TradeItemsInput(), Mutation(false, false), Body("mapId", "reset", "transfers", "execute", "allowTraderShortage")),
                 Post(ToolGroups.Decisions, "trade-close", "close_trade", "Close the currently open Dialog_Trade window without executing (like pressing Escape).", "/v1/trade/close", Input(MapId()), IdempotentMutation(), Body("mapId")),
                 Get(ToolGroups.Observe, "map-overview", "export_map_overview", "Export the entire current map once to an ASCII grid (.txt) and a color-coded PNG minimap (.png) under SaveData/RiMCP, returning paths plus rich-soil clusters, steam geysers, and colony bounds.", "/v1/map/overview", Input(MapId(), Prop("scale", Int("PNG pixel scale per cell (1 to 4). Defaults to 3.", 1, 4))), "scale"),
+                Get(ToolGroups.Observe, "map-features", "list_map_features", "List unfogged natural map features not shown in list_buildings or find_things: steam geysers, mineable ore veins (grouped with exact bounds), special landmarks (Anima tree, Void monolith, ancient shrines/steles), and neutral ruins.", "/v1/map/features", Input(MapId(), Limit(), Prop("category", EnumString("Feature category filter. Defaults to all.", "all", "geysers", "ores", "landmarks", "ruins")), Prop("query", Str("Optional case-insensitive filter on defName or label."))), "category", "query"),
+                Post(ToolGroups.Observe, "map-screenshot", "capture_screenshot", "Capture the live game viewport to a PNG under SaveData/RiMCP/screenshots, optionally jumping and zooming the camera to (x, z) first.", "/v1/map/screenshot", ScreenshotInput(), ReadOnly(), Body("mapId", "x", "z", "zoomSize", "name")),
+                Post(ToolGroups.Decisions, "answer-text-dialog", "answer_text_dialog", "Fill and submit, randomize, or cancel an active text-input modal such as Dialog_NamePlayerFactionAndSettlement or Dialog_Rename (shown in get_events.textDialogs).", "/v1/dialogs/text/answer", AnswerTextDialogInput(), Mutation(false, false), Body("mapId", "dialogType", "text", "secondText", "randomize", "cancel")),
                 Get(ToolGroups.Observe, "plans-list", "list_plans", "List all native colored planning layers on the map (PlanManager) and available plan ColorDefs.", "/v1/plans", Input(MapId())),
                 Post(ToolGroups.Orders, "plan-set", "set_plan", "Create, add/remove cells on, rename, hide/show, or delete a native RimWorld colored plan without distracting builders.", "/v1/plans", SetPlanInput(), Mutation(false, false), Body("mapId", "planId", "label", "color", "hidden", "delete", "add", "remove")),
                 Post(ToolGroups.GameSetup, "pawn-edit", "edit_pawn", "Live in-memory customization of a pawn (Full control / GameSetup): rename, set biological age, add/remove traits, set skills/passions, add/remove direct relations, set needs, or clear mood memories.", "/v1/pawns/{pawnId}/edit", EditPawnInput(), Mutation(false, true), Body("mapId", "firstName", "nickName", "lastName", "singleName", "ageYears", "addTraits", "removeTraits", "skills", "addRelations", "removeRelations", "needs", "removeMemories")),
@@ -1088,6 +1091,29 @@ namespace RiMCP.Shared
                     F("additionalProperties", false))));
             props["execute"] = Bool("If true, execute the deal and close Dialog_Trade on success. Defaults to false (stage/preview only).");
             props["allowTraderShortage"] = Bool("Allow executing even when the trader cannot pay the full silver balance.");
+            return ObjectSchema(props);
+        }
+
+        private static Dictionary<string, object> ScreenshotInput()
+        {
+            Dictionary<string, object> props = new Dictionary<string, object>();
+            props["mapId"] = MapId().Schema;
+            props["x"] = Int("Optional cell x to jump camera to before capturing.", 0, 1000);
+            props["z"] = Int("Optional cell z to jump camera to before capturing.", 0, 1000);
+            props["zoomSize"] = J(F("type", "number"), F("minimum", 11), F("maximum", 60), F("description", "Optional camera zoom root size (smaller = closer, 11..60)."));
+            props["name"] = Str("Optional filename stem (without .png). Defaults to UTC timestamp.");
+            return ObjectSchema(props);
+        }
+
+        private static Dictionary<string, object> AnswerTextDialogInput()
+        {
+            Dictionary<string, object> props = new Dictionary<string, object>();
+            props["mapId"] = MapId().Schema;
+            props["dialogType"] = Str("Optional dialog class name from get_events.textDialogs. Defaults to topmost text dialog.");
+            props["text"] = Str("Text to enter in the primary field (e.g. faction name or rename text).");
+            props["secondText"] = Str("Text to enter in the second field when hasSecondField is true (e.g. settlement name).");
+            props["randomize"] = Bool("Use the dialog's built-in random name generator for any omitted text field.");
+            props["cancel"] = Bool("Close the text dialog without submitting.");
             return ObjectSchema(props);
         }
 

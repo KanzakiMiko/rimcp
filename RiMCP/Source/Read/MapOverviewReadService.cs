@@ -171,7 +171,11 @@ namespace RiMCP.Read
             Building edifice = cell.GetEdifice(map);
             if (edifice != null)
             {
-                if (edifice.def.building != null && edifice.def.building.isNaturalRock) return '^';
+                if (edifice.def == ThingDefOf.SteamGeyser) return 'G';
+                if (edifice.def.building != null && edifice.def.building.isNaturalRock)
+                {
+                    return edifice.def.building.isResourceRock ? 'O' : '^';
+                }
                 if (edifice is Frame) return 'x';
                 if (edifice is Building_Door) return '+';
                 if (edifice.def.passability == Traversability.Impassable) return '#';
@@ -262,6 +266,8 @@ namespace RiMCP.Read
                 case 't': r = 76; g = 132; b = 62; return;
                 case '_': r = 110; g = 106; b = 102; return;
                 case '^': r = 72; g = 68; b = 76; return;
+                case 'O': r = 255; g = 190; b = 40; return;
+                case 'G': r = 255; g = 60; b = 220; return;
                 case '?': r = 28; g = 18; b = 42; return;
                 case '~': r = 45; g = 130; b = 220; return;
                 case 'w': r = 20; g = 75; b = 175; return;

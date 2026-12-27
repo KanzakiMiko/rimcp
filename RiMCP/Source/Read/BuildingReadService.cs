@@ -85,6 +85,12 @@ namespace RiMCP.Read
         private static object SerializeBuilding(Building building, ReadDetail detail, bool includeContents)
         {
             Dictionary<string, object> dto = SummaryDto.ThingWithPosition(building);
+            CellRect rect = building.OccupiedRect();
+            dto["occupies"] = Dto.Obj(
+                Dto.Field("x", rect.minX),
+                Dto.Field("z", rect.minZ),
+                Dto.Field("width", rect.Width),
+                Dto.Field("height", rect.Height));
             dto["hitPoints"] = building.HitPoints;
             dto["maxHitPoints"] = building.MaxHitPoints;
             dto["faction"] = building.Faction == null ? null : building.Faction.Name;
